@@ -24,7 +24,12 @@ enum BuiltinValue: Hashable, Sendable {
   /// 128-bit builtin integer type.
   case i128(UInt128)
 
-  // TODO: support floats and ptr.
+  case f16(UInt16)
+
+  case f32(UInt32)
+
+  case f64(UInt64)
+  // TODO: support ptr.
 
   /// The value of the stored `i1`, if any.
   public var i1: Bool? {
@@ -74,6 +79,18 @@ enum BuiltinValue: Hashable, Sendable {
     }
   }
 
+  public var f16: UInt16? {
+    if case .f16(let bits) = self { bits } else { nil }
+  }
+
+  public var f32: UInt32? {
+    if case .f32(let bits) = self { bits } else { nil }
+  }
+
+  public var f64: UInt64? {
+    if case .f64(let bits) = self { bits } else { nil }
+  }
+
   /// The magnitude of stored integer value.
   public var asUInt128: UInt128 {
     switch self {
@@ -95,6 +112,9 @@ enum BuiltinValue: Hashable, Sendable {
     case .i32(_): MachineType.i(32)
     case .i64(_): MachineType.i(64)
     case .i128(_): MachineType.i(128)
+    case .f16(_): MachineType.float16
+    case .f32(_): MachineType.float32
+    case .f64(_): MachineType.float64
     }
   }
 
@@ -135,15 +155,29 @@ extension BuiltinValue {
         BigInt(unsignedFrom: storage, storedIn: layouts.abi.byteOrder),
         bitWidth: bitWidth
       )
+
     case .word:
       self = .init(
         BigInt(unsignedFrom: storage, storedIn: layouts.abi.byteOrder),
         bitWidth: layouts.abi.bitsInAPointer
       )
-    default: unimplemented("floats and ptr are not supported yet.")
+
+    case .float16:
+      let bits = BigInt(unsignedFrom: storage, storedIn: layouts.abi.byteOrder)
+      self = .f16(UInt16(truncatingIfNeeded: bits))
+
+    case .float32:
+      let bits = BigInt(unsignedFrom: storage, storedIn: layouts.abi.byteOrder)
+      self = .f32(UInt32(truncatingIfNeeded: bits))
+
+    case .float64:
+      let bits = BigInt(unsignedFrom: storage, storedIn: layouts.abi.byteOrder)
+      self = .f64(UInt64(truncatingIfNeeded: bits))
+
+    default:
+      unimplemented("pointers are not supported yet.")
     }
   }
-
 }
 
 extension BuiltinValue {
@@ -160,10 +194,73 @@ extension BuiltinValue {
       case .i32(let v): withUnsafeBytes(of: v) { Array($0) }
       case .i64(let v): withUnsafeBytes(of: v) { Array($0) }
       case .i128(let v): withUnsafeBytes(of: v) { Array($0) }
+      case .f16(let v): withUnsafeBytes(of: v) { Array($0) }
+      case .f32(let v): withUnsafeBytes(of: v) { Array($0) }
+      case .f64(let v): withUnsafeBytes(of: v) { Array($0) }
       }
 
     if typeLayouts.abi.byteOrder != .host { bytes.reverse() }
     return bytes
   }
 
+}
+
+
+extension BuiltinValue {
+
+  /// Returns the wrapping product of two values of the same machine type.
+  func multiplied(by other: Self) -> Self? {
+    switch (self, other) {
+    case (.i1(let a), .i1(let b)):
+      .i1(a && b)
+    case (.i8(let a), .i8(let b)):
+      .i8(a &* b)
+    case (.i16(let a), .i16(let b)):
+      .i16(a &* b)
+    case (.i32(let a), .i32(let b)):
+      .i32(a &* b)
+    case (.i64(let a), .i64(let b)):
+      .i64(a &* b)
+    case (.i128(let a), .i128(let b)):
+      .i128(a &* b)
+
+    case (.f16(let a), .f16(let b)):
+      .f16((Float16(bitPattern: a) * Float16(bitPattern: b)).bitPattern)
+    case (.f32(let a), .f32(let b)):
+      .f32((Float(bitPattern: a) * Float(bitPattern: b)).bitPattern)
+    case (.f64(let a), .f64(let b)):
+      .f64((Double(bitPattern: a) * Double(bitPattern: b)).bitPattern)
+
+    default:
+      nil
+    }
+  }
+
+  /// Returns the wrapping sum of two values of the same machine type.
+  func adding(_ other: Self) -> Self? {
+    switch (self, other) {
+    case (.i1(let a), .i1(let b)):
+      .i1(a != b)
+    case (.i8(let a), .i8(let b)):
+      .i8(a &+ b)
+    case (.i16(let a), .i16(let b)):
+      .i16(a &+ b)
+    case (.i32(let a), .i32(let b)):
+      .i32(a &+ b)
+    case (.i64(let a), .i64(let b)):
+      .i64(a &+ b)
+    case (.i128(let a), .i128(let b)):
+      .i128(a &+ b)
+
+    case (.f16(let a), .f16(let b)):
+      .f16((Float16(bitPattern: a) + Float16(bitPattern: b)).bitPattern)
+    case (.f32(let a), .f32(let b)):
+      .f32((Float(bitPattern: a) + Float(bitPattern: b)).bitPattern)
+    case (.f64(let a), .f64(let b)):
+      .f64((Double(bitPattern: a) + Double(bitPattern: b)).bitPattern)
+
+    default:
+      nil
+    }
+  }
 }

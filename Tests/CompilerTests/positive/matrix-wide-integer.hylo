@@ -1,0 +1,26 @@
+//! optimizations:all
+
+// Use i128 directly; there are no standard-library Int128/UInt128 wrappers yet.
+type V = {Builtin.i128, Builtin.i128}
+type M = {V, V}
+
+public fun wideProduct(m: let M, v: let V) -> V {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun main() {
+  let zero = Builtin.zeroinitializer_i128()
+  let one = Builtin.zext_i64_i128((1 as UInt64).value)
+  let two = Builtin.zext_i64_i128((2 as UInt64).value)
+  let high = Builtin.shl_i128(one, Builtin.zext_i64_i128((64 as UInt64).value))
+
+  // [ 2^64  1 ] [ 2 ]   [ 2^65 + 1 ]
+  // [    0 -1 ] [ 1 ] = [       -1 ]
+  let minusOne = Builtin.sext_i64_i128((-1 as Int64).value)
+  let m: M = ((high, zero), (one, minusOne))
+  let v: V = (two, one)
+  let r = wideProduct(m, v)
+  let expected = Builtin.add_i128(Builtin.shl_i128(high, one), one)
+  precondition(Bool(value: Builtin.icmp_eq_i128(r.0, expected)))
+  precondition(Bool(value: Builtin.icmp_eq_i128(r.1, minusOne)))
+}

@@ -298,7 +298,11 @@ public struct Interpreter {
     case let x as IRApply:
       return try apply(x.callee, passing: x.ioAddresses)
     case let x as IRApplyBuiltin:
-      let v = try call(x.callee, passing: x.arguments)
+      let v = try call(
+        x.callee,
+        passing: x.arguments,
+        returning: x.output
+      )
       return register(v)
     case is IRAssumeState:
       // TODO: add a real implementation, updating state of composed regions.
@@ -439,6 +443,17 @@ public struct Interpreter {
         return try memory.read(from: topOfStack.parameters[i])
       case .integer(let value, let type):
         return .init(value, bitWidth: bitWidth(type))
+      case .floatingPoint(let value, let type):
+        switch program.types[type] {
+        case .float16:
+          return RuntimeValue(Float16(value)!)
+        case .float32:
+          return RuntimeValue(Float(value)!)
+        case .float64:
+          return RuntimeValue(Double(value)!)
+        default:
+          unreachable()
+        }
       default:
         preconditionFailure("\(program.show(v)) is not a RuntimeValue.")
       }
@@ -505,7 +520,8 @@ public struct Interpreter {
   /// Returns the result of calling `f` with `arguments`.
   private mutating func call(
     _ f: BuiltinFunction,
-    passing arguments: [IRValue]
+    passing arguments: [IRValue],
+    returning output: AnyTypeIdentity
   ) throws -> RuntimeValue {
     switch f {
     case .trap: throw Trap()
@@ -522,8 +538,75 @@ public struct Interpreter {
           "zero-initializer is not yet implemented for \(program.show(program.types[type]))."
         )
       }
-    default: unimplemented("\(program.show(f)) is not implemented yet.")
+    case .matrixMultiply, .matrixMultiplyAs, .matrixProduct:
+      let caller = programCounter.container
+      let lhsType = program[caller.module].functions[caller.function].result(of: arguments[0])!.type
+      let rhsType = program[caller.module].functions[caller.function].result(of: arguments[1])!.type
+      let shape = try memory.program.matrixProductShape(
+        applying: f, to: lhsType, and: rhsType, returning: output, visibleFrom: caller.module)
+
+      // The interpreter's host scalar support is not a restriction on native
+      // codegen. Check before reading the operands as RuntimeValues.
+      let element = program.types[shape.element]
+      switch element {
+      case .i(1), .i(8), .i(16), .i(32), .i(64), .i(128),
+           .word, .float16, .float32, .float64:
+        break
+      default:
+        throw UnsupportedMatrixElement(type: element.description)
+      }
+
+      func flatten(_ value: RuntimeValue) -> [BuiltinValue] {
+        switch value {
+        case .scalar(let v): return [v]
+        case .composite(let parts, _): return parts.flatMap(flatten)
+        case .typeWitness: preconditionFailure("not a numeric matrix")
+        }
+      }
+
+      let lhs = flatten(try self[arguments[0]])
+      let rhs = flatten(try self[arguments[1]])
+      precondition(lhs.count == shape.leftCount && rhs.count == shape.rightCount)
+
+      // The same column-major algorithm and dimensions as LLVM's matrix intrinsic.
+      var result: [BuiltinValue] = []
+      result.reserveCapacity(shape.resultCount)
+      for column in 0..<shape.columns {
+        for row in 0..<shape.rows {
+          var sum = lhs[row].multiplied(by: rhs[column * shape.inner])!
+          for k in 1..<shape.inner {
+            let product = lhs[k * shape.rows + row].multiplied(by: rhs[column * shape.inner + k])!
+            sum = sum.adding(product)!
+          }
+          result.append(sum)
+        }
+      }
+
+      // The output may have a different shape and record type from either operand.
+      var elements = result.makeIterator()
+      let value = matrixResult(of: output, consuming: &elements, visibleFrom: caller.module)
+      precondition(elements.next() == nil)
+      return value
+    default:
+      unimplemented("\(program.show(f)) is not implemented yet.")
     }
+  }
+
+  /// Rebuilds a product in the requested result type, in logical field order.
+  private mutating func matrixResult(
+    of type: AnyTypeIdentity, consuming elements: inout IndexingIterator<[BuiltinValue]>,
+    visibleFrom module: Module.ID
+  ) -> RuntimeValue {
+    let t = memory.program.types.dealiased(type)
+    if let parts = memory.program.fields(of: t, visibleFrom: module) {
+      var values: [RuntimeValue] = []
+      values.reserveCapacity(parts.count)
+      for part in parts {
+        values.append(matrixResult(of: part, consuming: &elements, visibleFrom: module))
+      }
+      return .composite(values, ofType: MonomorphicTypeIdentity(t))
+    }
+    return .scalar(elements.next()!)
   }
 
   /// Returns an epilogue that yields access `v` to the caller, suspending the current function.
@@ -635,6 +718,15 @@ extension Interpreter {
 
   /// An error in `Interpreter`.
   public protocol Error: Swift.Error, Hashable, Sendable {}
+
+  /// The native backend accepts a numeric type that has no interpreter representation.
+  public struct UnsupportedMatrixElement: Error, CustomStringConvertible {
+    public let type: String
+
+    public var description: String {
+      "matrix arithmetic for \(type) is not implemented in the interpreter"
+    }
+  }
 
   /// A trap occurred during program execution.
   public struct Trap: Error {

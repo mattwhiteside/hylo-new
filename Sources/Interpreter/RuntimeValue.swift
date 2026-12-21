@@ -29,7 +29,7 @@ enum RuntimeValue: Hashable, Sendable {
   }
 
   /// The component values of `self` declaration order.
-  fileprivate var parts: [RuntimeValue] {
+  var parts: [RuntimeValue] {
     switch self {
     case .scalar(_): []
     case .composite(let components, _): components
@@ -226,6 +226,35 @@ extension RuntimeValue {
     return bytes
   }
 
+}
+
+///Mark - floating point values
+
+extension RuntimeValue {
+  /// Creates a value of `MachineType.float16`.
+  public init(_ value: Float16) {
+    self = .scalar(.f16(value.bitPattern))
+  }
+
+  /// Creates a value of `MachineType.float32`.
+  public init(_ value: Float) {
+    self = .scalar(.f32(value.bitPattern))
+  }
+
+  /// Creates a value of `MachineType.float64`.
+  public init(_ value: Double) {
+    self = .scalar(.f64(value.bitPattern))
+  }
+
+  /// The value of the stored `float32`, if any.
+  public var f32: Float? {
+    builtin?.f32.map(Float.init(bitPattern:))
+  }
+
+  /// The value of the stored `float64`, if any.
+  public var f64: Double? {
+    builtin?.f64.map(Double.init(bitPattern:))
+  }
 }
 
 extension UnsafeRawBufferPointer {

@@ -123,6 +123,24 @@ public struct Float32 is Deinitializable {
     &self.value = Builtin.fdiv_float32(self.value, other.value)
   }
 
+    // MARK: Square root
+
+  @inline(always)
+  public fun sqrt() let -> Float32 {
+    .new(value: Builtin.fsqrt_float32(self.value))
+  }
+
+  // MARK: Trigonometry
+
+  @inline(always)
+  public fun sin() let -> Float32 {
+    .new(value: Builtin.fsin_float32(self.value))
+  }
+
+  @inline(always)
+  public fun cos() let -> Float32 {
+    .new(value: Builtin.fcos_float32(self.value))
+  }
 }
 
 public given Float32 is ExpressibleByFloatingPointLiteral {

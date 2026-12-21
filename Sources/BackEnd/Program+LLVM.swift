@@ -392,6 +392,18 @@ extension Program {
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
+    case .fsqrt(let f, let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      let sqrt = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.sqrt,
+        for: [metadata(t, in: &ctx.module).llvm]
+      )!
+      let i = ctx.module.llvm.insertCall(
+        sqrt, on: [xs[0]], at: ctx.insertionPoint!
+      )
+      ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
+      ctx.value[v] = i.v
+
     case .urem(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUnsignedRem(xs[0], xs[1], at: ctx.insertionPoint!).v
@@ -462,6 +474,30 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToSI(
         xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
+    case .fsin(let f, let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      let sin = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.sin,
+        for: [metadata(t, in: &ctx.module).llvm]
+      )!
+      let i = ctx.module.llvm.insertCall(
+        sin, on: [xs[0]], at: ctx.insertionPoint!
+      )
+      ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
+      ctx.value[v] = i.v
+
+    case .fcos(let f, let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      let cos = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.cos,
+        for: [metadata(t, in: &ctx.module).llvm]
+      )!
+      let i = ctx.module.llvm.insertCall(
+        cos, on: [xs[0]], at: ctx.insertionPoint!
+      )
+      ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
+      ctx.value[v] = i.v
 
     case .ctpop(let t):
       let integer = metadata(t, in: &ctx.module)
@@ -545,6 +581,28 @@ extension Program {
       let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertPtrToInt(
         x, to: ctx.module.llvm.iptr, at: ctx.insertionPoint!).v
+
+    case .matrixMultiply, .matrixMultiplyAs, .matrixProduct:
+      let lhsType = ctx.ir.result(of: s.arguments[0])!.type
+      let rhsType = ctx.ir.result(of: s.arguments[1])!.type
+      // The frontend has already checked these concrete types.
+      let shape = try! matrixProductShape(
+        applying: s.callee, to: lhsType, and: rhsType, returning: s.output,
+        visibleFrom: ctx.module.hylo)
+      let elementType = metadata(shape.element, in: &ctx.module).llvm
+
+      // Choosing a vectorized or scalar implementation is a backend decision,
+      // independent of the shape/type accepted by the frontend.
+      let product = insertMatrixProduct(
+        shape, lhs: ctx.value[s.arguments[0]]!, lhsType: lhsType,
+        rhs: ctx.value[s.arguments[1]]!, rhsType: rhsType,
+        elementType: elementType, in: &ctx)
+
+      var elementIndex = 0
+      ctx.value[v] = insertAggregate(
+        from: product, of: s.output, elementType: elementType,
+        elementIndex: &elementIndex, in: &ctx)
+      precondition(elementIndex == shape.resultCount)
     }
 
     return ctx.ir.instruction(after: i.erased)
@@ -2363,6 +2421,206 @@ extension Program {
       ctx.llvm.layout.storageSize(of: ctx.typeWitnessHeader) + offsetsSize,
       ctx.llvm.i8)
     return witnessType.t
+  }
+
+  /// A column-major sequence of computed scalar elements. Keep the vector form
+  /// when the matrix lowering pass can operate on it; otherwise avoid creating
+  /// a vector whose element type may not be legalizable on the target.
+  private enum MatrixElements {
+    case vector(LLVMValue)
+    case scalars([LLVMValue])
+  }
+
+  /// Generates a product without restricting its logical shape to SIMD lane sizes.
+  private mutating func insertMatrixProduct(
+    _ shape: MatrixProductShape,
+    lhs: LLVMValue, lhsType: AnyTypeIdentity,
+    rhs: LLVMValue, rhsType: AnyTypeIdentity,
+    elementType: LLVMType, in ctx: inout FunctionGenerationContext
+  ) -> MatrixElements {
+    // The LLVM matrix pass is useful for conventional vector lane widths.
+    // This is a conservative policy, not a restriction on supported scalar types.
+    // In particular, do not depend on vectors of i128 or fp128 being legalizable.
+    let bits = ctx.module.llvm.layout.bitWidth(of: elementType)
+    if (8...64).contains(bits) && (bits.nonzeroBitCount == 1) {
+      let left = VectorType.create(shape.leftCount, elementType, in: &ctx.module.llvm)
+      let right = VectorType.create(shape.rightCount, elementType, in: &ctx.module.llvm)
+      let result = VectorType.create(shape.resultCount, elementType, in: &ctx.module.llvm)
+
+      let a = insertVector(from: lhs, of: lhsType, as: left, in: &ctx)
+      let b = insertVector(from: rhs, of: rhsType, as: right, in: &ctx)
+      let intrinsic = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.matrix.multiply,
+        for: [result.t, left.t, right.t])!
+      let dimensions = [shape.rows, shape.inner, shape.columns].map {
+        ctx.module.llvm.i32.unsafe[].constant($0).v
+      }
+      return .vector(ctx.module.llvm.insertCall(
+        intrinsic, on: [a, b] + dimensions, at: ctx.insertionPoint!).v)
+    }
+
+    // General implementation: ordinary scalar LLVM arithmetic can be legalized
+    // independently for each target (including multiword integers and soft float).
+    // Keep the same accumulation order and wrapping integer semantics as the
+    // matrix intrinsic and interpreter.
+    var a: [LLVMValue] = []
+    var b: [LLVMValue] = []
+    insertVectorElements(from: lhs, of: lhsType, elementType: elementType, into: &a, in: &ctx)
+    insertVectorElements(from: rhs, of: rhsType, elementType: elementType, into: &b, in: &ctx)
+    precondition(a.count == shape.leftCount && b.count == shape.rightCount)
+
+    let integer = types[shape.element].isInteger
+    var result: [LLVMValue] = []
+    result.reserveCapacity(shape.resultCount)
+    for column in 0..<shape.columns {
+      for row in 0..<shape.rows {
+        let first = b[column * shape.inner]
+        var sum = integer
+          ? ctx.module.llvm.insertMul(a[row], first, at: ctx.insertionPoint!).v
+          : ctx.module.llvm.insertFMul(a[row], first, at: ctx.insertionPoint!).v
+        for k in 1..<shape.inner {
+          let l = a[k * shape.rows + row]
+          let r = b[column * shape.inner + k]
+          let product = integer
+            ? ctx.module.llvm.insertMul(l, r, at: ctx.insertionPoint!).v
+            : ctx.module.llvm.insertFMul(l, r, at: ctx.insertionPoint!).v
+          sum = integer
+            ? ctx.module.llvm.insertAdd(sum, product, at: ctx.insertionPoint!).v
+            : ctx.module.llvm.insertFAdd(sum, product, at: ctx.insertionPoint!).v
+        }
+        result.append(sum)
+      }
+    }
+    return .scalars(result)
+  }
+
+  /// Returns the number of densely packed instances of `elementType` in logical field order,
+  /// or nil if the aggregate cannot be loaded directly as a vector.
+  private mutating func contiguousElementCount(
+    of type: AnyTypeIdentity, elementType: LLVMType, in ctx: inout ModuleGenerationContext
+  ) -> Int? {
+    let t = types.dealiased(type)
+    let m = metadata(t, in: &ctx)
+    guard let size = m.layout.size.fixed else { return nil }
+    let elementSize = ctx.llvm.layout.storageSize(of: elementType)
+
+    if m.llvm == elementType {
+      return size == elementSize ? 1 : nil
+    }
+
+    // Hylo can reorder record properties and insert padding. Consult the mapping
+    // and actual target data layout instead of inferring contiguity from total size.
+    guard
+      let parts = fields(of: t, visibleFrom: ctx.hylo),
+      let record = StructType.UnsafeReference(m.llvm),
+      parts.count == m.layout.propertyToField.count
+    else { return nil }
+
+    var count = 0
+    for (i, part) in parts.enumerated() {
+      let field = m.layout.propertyToField[i]
+      guard m.layout.fields.indices.contains(field) else { return nil }
+      let offset = ctx.llvm.layout.offset(of: field, in: record)
+      guard offset == count * elementSize else { return nil }
+      guard
+        let n = contiguousElementCount(of: part, elementType: elementType, in: &ctx),
+        n > 0
+      else { return nil }
+      count += n
+    }
+
+    return size == count * elementSize ? count : nil
+  }
+
+  /// Returns a vector containing the scalar elements of a Hylo aggregate in logical field order.
+  private mutating func insertVector(
+    from address: LLVMValue, of type: AnyTypeIdentity,
+    as vectorType: VectorType.UnsafeReference, in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    let count = vectorType.unsafe[].count
+    let elementType = vectorType.unsafe[].element
+
+    // Fast path: the aggregate is laid out exactly like a vector. In particular
+    // the load's alignment is that of the Hylo aggregate, not the LLVM vector.
+    if contiguousElementCount(of: type, elementType: elementType, in: &ctx.module) == count {
+      let t = types.dealiased(type)
+      let m = metadata(t, in: &ctx.module)
+      if m.layout.size.fixed == ctx.module.llvm.layout.storageSize(of: vectorType) {
+        let load = ctx.module.llvm.insertLoad(vectorType, from: address, at: ctx.insertionPoint!)
+        ctx.module.llvm.setAlignment(m.layout.alignment.bytes, for: load)
+        return load.v
+      }
+    }
+
+    // General path: rebuild in logical field order (including reordered layouts).
+    var elements: [LLVMValue] = []
+    insertVectorElements(
+      from: address, of: type, elementType: elementType, into: &elements, in: &ctx)
+    precondition(elements.count == count)
+
+    var result = ctx.module.llvm.poisonValue(of: vectorType).v
+    for (i, element) in elements.enumerated() {
+      let index = ctx.module.llvm.i32.unsafe[].constant(i)
+      result = ctx.module.llvm.insertInsertElement(
+        element, at: index, into: result, at: ctx.insertionPoint!).v
+    }
+    return result
+  }
+
+  /// Appends the scalar elements of a Hylo aggregate in logical field order.
+  private mutating func insertVectorElements(
+    from address: LLVMValue, of type: AnyTypeIdentity, elementType: LLVMType,
+    into elements: inout [LLVMValue], in ctx: inout FunctionGenerationContext
+  ) {
+    let t = types.dealiased(type)
+    if let parts = fields(of: t, visibleFrom: ctx.module.hylo) {
+      for (i, fieldType) in parts.enumerated() {
+        let fieldAddress = insertGetFieldAddress(at: i, in: address, instanceOf: t, in: &ctx)
+        insertVectorElements(
+          from: fieldAddress, of: fieldType, elementType: elementType, into: &elements, in: &ctx)
+      }
+    } else {
+      let m = metadata(t, in: &ctx.module)
+      precondition(m.llvm == elementType)
+      let load = ctx.module.llvm.insertLoad(m.llvm, from: address, at: ctx.insertionPoint!)
+      ctx.module.llvm.setAlignment(m.layout.alignment.bytes, for: load)
+      elements.append(load.v)
+    }
+  }
+
+  /// Reconstructs the requested Hylo aggregate from the product's elements.
+  private mutating func insertAggregate(
+    from elements: MatrixElements, of type: AnyTypeIdentity, elementType: LLVMType,
+    elementIndex: inout Int, in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    let t = types.dealiased(type)
+    let m = metadata(t, in: &ctx.module)
+
+    if let parts = fields(of: t, visibleFrom: ctx.module.hylo) {
+      var result = ctx.module.llvm.poisonValue(of: m.llvm).v
+      for (i, fieldType) in parts.enumerated() {
+        let field = insertAggregate(
+          from: elements, of: fieldType, elementType: elementType,
+          elementIndex: &elementIndex, in: &ctx)
+        let fieldIndex = m.layout.propertyToField[i]
+        precondition(fieldIndex >= 0)
+        result = ctx.module.llvm.insertInsertValue(
+          field, at: fieldIndex, into: result, at: ctx.insertionPoint!).v
+      }
+      return result
+    } else {
+      precondition(m.llvm == elementType)
+      let i = elementIndex
+      elementIndex += 1
+      switch elements {
+      case .vector(let vector):
+        let index = ctx.module.llvm.i32.unsafe[].constant(i)
+        return ctx.module.llvm.insertExtractElement(
+          from: vector, at: index, at: ctx.insertionPoint!).v
+      case .scalars(let values):
+        return values[i]
+      }
+    }
   }
 
 }

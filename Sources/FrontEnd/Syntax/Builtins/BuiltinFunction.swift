@@ -158,6 +158,8 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// In LLVM: `fdiv`.
   case fdiv(MathFlags, MachineType.ID)
 
+  case fsqrt(MathFlags, MachineType.ID)
+
   /// In LLVM: `frem`.
   case frem(MathFlags, MachineType.ID)
 
@@ -176,6 +178,12 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// In LLVM: `fptosi`.
   case fptosi(MachineType.ID, MachineType.ID)
 
+  /// In LLVM: `llvm.sin`.
+  case fsin(MathFlags, MachineType.ID)
+
+  /// In LLVM: `llvm.cos`.
+  case fcos(MathFlags, MachineType.ID)
+
   case ctpop(MachineType.ID)
 
   case ctlz(MachineType.ID)
@@ -192,6 +200,25 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// `inBounds` is `true`, the result is a poison value unless it points within, or just past the
   /// end of, that allocation.
   case advancedByBytes(byteOffset: MachineType.ID, inBounds: Bool)
+
+  /// `Builtin.matrix_multiply<M, V>(matrix: let M, vector: let V) -> V`
+  case matrixMultiply
+
+  /// `Builtin.matrix_multiply_as<M, V, R>(matrix: let M, vector: let V) -> R`
+  /// The result type is inferred from context; rectangular products are permitted.
+  case matrixMultiplyAs
+
+  /// `Builtin.matrix_product<A, B, R>(lhs: let A, rhs: let B) -> R`
+  /// Both operands and the result are column-major matrices.
+  case matrixProduct
+
+  /// Whether the builtin represents a matrix product requiring static shape validation.
+  public var isMatrixProduct: Bool {
+    switch self {
+    case .matrixMultiply, .matrixMultiplyAs, .matrixProduct: true
+    default: false
+    }
+  }
 
   //  case atomic_store_relaxed(MachineType.ID)
   //
@@ -534,6 +561,8 @@ extension BuiltinFunction {
       return s.demand(Arrow(t, t, to: t)).erased
     case .fdiv(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
+    case .fsqrt(_, let t):
+      return s.demand(Arrow(t, to: t)).erased
     case .frem(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .fcmp(_, _, let t):
@@ -546,6 +575,10 @@ extension BuiltinFunction {
       return s.demand(Arrow(f, to: d)).erased
     case .fptosi(let f, let d):
       return s.demand(Arrow(f, to: d)).erased
+    case .fsin(_, let t):
+      return s.demand(Arrow(t, to: t)).erased
+    case .fcos(_, let t):
+      return s.demand(Arrow(t, to: t)).erased
     case .ctpop(let t):
       return s.demand(Arrow(t, to: t)).erased
     case .ctlz(let t):
@@ -556,6 +589,29 @@ extension BuiltinFunction {
       return s.demand(Arrow(inputs: [], output: t.erased)).erased
     case .advancedByBytes(let byteOffset, _):
       return s.demand(Arrow(ptr, byteOffset, to: ptr)).erased
+    case .matrixMultiply:
+      let t0 = s.demand(GenericParameter.nth(0, .proper))
+      let t1 = s.demand(GenericParameter.nth(1, .proper))
+      let t2 = Arrow(
+        inputs: [
+          .init(label: "matrix", access: .let, type: t0.erased),
+          .init(label: "vector", access: .let, type: t1.erased),
+        ],
+        output: t1.erased)
+      let t3 = s.demand(t2).erased
+      let t4 = s.demand(UniversalType(parameters: [t0, t1], head: t3))
+      return t4.erased
+    case .matrixMultiplyAs, .matrixProduct:
+      let a = s.demand(GenericParameter.nth(0, .proper))
+      let b = s.demand(GenericParameter.nth(1, .proper))
+      let r = s.demand(GenericParameter.nth(2, .proper))
+      let h = s.demand(Arrow(
+        inputs: [
+          .init(label: self == .matrixProduct ? "lhs" : "matrix", access: .let, type: a.erased),
+          .init(label: self == .matrixProduct ? "rhs" : "vector", access: .let, type: b.erased),
+        ],
+        output: r.erased)).erased
+      return s.demand(UniversalType(parameters: [a, b, r], head: h)).erased
     //    case .atomic_store_relaxed(let t):
     //      return .init(.builtin(.ptr), ^t, to: .void)
     //    case .atomic_store_release(let t):
@@ -892,6 +948,10 @@ extension BuiltinFunction: Showable {
       return printer.format("fdiv_%T", [t.erased])
     case .fdiv(let f, let t):
       return printer.format("fdiv_\(f)_%T", [t.erased])
+    case .fsqrt(let f, let t) where f.isEmpty:
+      return printer.format("fsqrt_%T", [t.erased])
+    case .fsqrt(let f, let t):
+      return printer.format("fsqrt_\(f)_%T", [t.erased])
     case .frem(let f, let t) where f.isEmpty:
       return printer.format("frem_%T", [t.erased])
     case .frem(let f, let t):
@@ -908,6 +968,14 @@ extension BuiltinFunction: Showable {
       return printer.format("fptoui_%T_%T", [l.erased, r.erased])
     case .fptosi(let l, let r):
       return printer.format("fptosi_%T_%T", [l.erased, r.erased])
+    case .fsin(let f, let t) where f.isEmpty:
+      return printer.format("fsin_%T", [t.erased])
+    case .fsin(let f, let t):
+      return printer.format("fsin_\(f)_%T", [t.erased])
+    case .fcos(let f, let t) where f.isEmpty:
+      return printer.format("fcos_%T", [t.erased])
+    case .fcos(let f, let t):
+      return printer.format("fcos_\(f)_%T", [t.erased])
     case .ctpop(let t):
       return printer.format("ctpop_%T", [t.erased])
     case .ctlz(let t):
@@ -918,6 +986,12 @@ extension BuiltinFunction: Showable {
       return printer.format("zeroinitializer_%T", [t.erased])
     case .advancedByBytes(let t, let inBounds):
       return printer.format("advanced_by_bytes_\(inBounds ? "inbounds_" : "")%T", [t.erased])
+    case .matrixMultiply:
+      return printer.format("matrix_multiply", [])
+    case .matrixMultiplyAs:
+      return printer.format("matrix_multiply_as", [])
+    case .matrixProduct:
+      return printer.format("matrix_product", [])
     //    case .atomic_store_relaxed(let t):
     //      return "atomic_store_relaxed_\(t)"
     //    case .atomic_store_release(let t):
@@ -1300,6 +1374,10 @@ extension BuiltinFunction {
       guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
       self = .fdiv(p, s.demand(t))
 
+    case "fsqrt":
+      guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
+      self = .fsqrt(p, s.demand(t))
+
     case "frem":
       guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
       self = .frem(p, s.demand(t))
@@ -1324,6 +1402,14 @@ extension BuiltinFunction {
       guard let (f, d) = (machineType + machineType)(&tokens) else { return nil }
       self = .fptosi(s.demand(f), s.demand(d))
 
+    case "fsin":
+      guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
+      self = .fsin(p, s.demand(t))
+
+    case "fcos":
+      guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
+      self = .fcos(p, s.demand(t))
+
     case "ctpop":
       guard let t = machineType(&tokens) else { return nil }
       self = .ctpop(s.demand(t))
@@ -1340,6 +1426,22 @@ extension BuiltinFunction {
       guard let t = machineType(&tokens) else { return nil }
       self = .zeroinitializer(s.demand(t))
 
+    case "matrix":
+      switch tokens.popFirst() {
+      case "multiply":
+        if tokens.isEmpty {
+          self = .matrixMultiply
+        } else if tokens.popFirst() == "as" && tokens.isEmpty {
+          self = .matrixMultiplyAs
+        } else {
+          return nil
+        }
+      case "product":
+        guard tokens.isEmpty else { return nil }
+        self = .matrixProduct
+      default:
+        return nil
+      }
     //    case "atomic":
     //      if let t = tokens.first, t.contains("fence") {
     //        self.init(fence: n)

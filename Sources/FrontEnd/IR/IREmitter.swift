@@ -1003,6 +1003,19 @@ internal struct IREmitter {
         }
       } else {
         let t = program.dealiasedType(assignedTo: program[e].callee, assuming: Arrow.self)
+        if f.isMatrixProduct {
+          // These builtins rely on the complete concrete layout of their operands and result.
+          // Diagnose invalid shapes before the backend sees any IR for the call.
+          let signature = program.types[t]
+          do {
+            _ = try program.matrixProductShape(
+              applying: f, to: signature.inputs[0].type, and: signature.inputs[1].type,
+              returning: signature.output, visibleFrom: module)
+          } catch {
+            report(.error, String(describing: error), about: e)
+            return
+          }
+        }
         lowering(e) { (me) in
           let x0 = me._emitApply(builtin: f, ofType: t, to: me.program[e].arguments)
           me._emitInitialize(target, with: x0)

@@ -1,0 +1,428 @@
+
+public trait Negatable {
+  fun prefix- () let -> Self
+}
+
+given <Self is Numeric & Copyable & Deinitializable> => Self is Negatable {
+  @exposed public fun prefix-() let -> Self {
+    return Self.zero() - self
+  }
+}
+
+// extension <Self is Numeric & Copyable & Deinitializable & ExpressibleByFloatingPointLiteral & Comparable> Self {
+//   fun fooBar() let -> Self {
+//     if self < (0.0 as Self) { self.prefix-().copy() } else { self.copy() }
+//   }
+// }
+
+// extension <Self is Numeric & Copyable & Deinitializable & ExpressibleByIntegerLiteral & Comparable> Self {
+//   fun abs() let -> Self {
+//     if self < (0 as Self) { self.prefix-().copy() } else { self.copy() }
+//   }
+// }
+
+extension <Self is Numeric & Copyable & Deinitializable & Comparable> Self {
+  fun abs() let -> Self {
+    if self < Self.zero() {
+      self.prefix-().copy()
+    } else {
+      self.copy()
+    }
+  }
+}
+
+extension <Self is Copyable & Comparable> Self {
+  static fun max(lhs:let Self, rhs:let Self) -> Self {
+    if lhs > rhs {
+      lhs.copy()
+    }
+    else {
+      rhs.copy()
+    }
+  }
+
+  static fun min(lhs: let Self, rhs: let Self) -> Self {
+    if lhs < rhs {
+      lhs.copy()
+    }
+    else {
+      rhs.copy()
+    }
+  }
+}
+
+// Spell out the homogeneous tuples to avoid resolving integer literal
+// initializers while the type checker is still resolving these aliases.
+// The vector extensions below constrain the scalar type.
+type Vec2<T> = {T, T}
+type Vec3<T> = {T, T, T}
+type Vec4<T> = {T, T, T, T}
+
+// Outer tuple indices select columns. The inner indices select rows.
+type Mat4x4<T> = Vec4<Vec4<T>>
+
+extension <T is Numeric & Copyable & Deinitializable> Vec2<T> {
+  fun dot(other: let Vec2<T>) let -> T {
+    return self.0 * other.0 + self.1 * other.1
+  }
+}
+
+extension <T is Numeric & Copyable & Deinitializable> Vec3<T> {
+  fun dot(other: let Vec3<T>) let -> T {
+    return self.0 * other.0
+      + self.1 * other.1
+      + self.2 * other.2
+  }
+
+  fun cross(other: let Vec3<T>) let -> Vec3<T> {
+    return (
+      self.1 * other.2 - self.2 * other.1,
+      self.2 * other.0 - self.0 * other.2,
+      self.0 * other.1 - self.1 * other.0
+    )
+  }
+
+  fun negated() let -> Vec3<T> {
+    return (
+      self.0.prefix-(),
+      self.1.prefix-(),
+      self.2.prefix-()
+    )
+  }
+
+  fun infix+ (other: let Vec3<T>) -> Vec3<T> {
+    return (
+      self.0 + other.0,
+      self.1 + other.1,
+      self.2 + other.2
+    )
+  }
+
+  fun infix* (scalar: T) -> Vec3<T> {
+    return (
+      self.0 * scalar,
+      self.1 * scalar,
+      self.2 * scalar
+    )
+  }
+}
+
+extension <T is Numeric & Copyable & Deinitializable & Comparable> Vec3<T> {
+  fun min(other: let Vec3<T>) let -> Vec3<T> {
+    return (
+      if self.0 < other.0 { self.0.copy() } else { other.0.copy() },
+      if self.1 < other.1 { self.1.copy() } else { other.1.copy() },
+      if self.2 < other.2 { self.2.copy() } else { other.2.copy() }
+    )
+  }
+
+  fun max(other: let Vec3<T>) let -> Vec3<T> {
+    return (
+      if self.0 > other.0 { self.0.copy() } else { other.0.copy() },
+      if self.1 > other.1 { self.1.copy() } else { other.1.copy() },
+      if self.2 > other.2 { self.2.copy() } else { other.2.copy() }
+    )
+  }
+}
+
+extension Vec3<Float32> {
+  fun norm() let -> Float32 {
+    return self.dot(self).sqrt()
+  }
+
+  fun normalized() let -> Vec3<Float32> {
+    let l = self.norm()
+    if l == 0.0 as Float32 {
+      return (self.0.copy(), self.1.copy(), self.2.copy())
+    }
+    return (
+      self.0.copy() / l,
+      self.1.copy() / l,
+      self.2.copy() / l
+    )
+  }
+}
+
+extension <T is Numeric & Copyable & Deinitializable> Vec4<T> {
+  fun adding(other: let Vec4<T>) let -> Vec4<T> {
+    return (
+      self.0 + other.0,
+      self.1 + other.1,
+      self.2 + other.2,
+      self.3 + other.3
+    )
+  }
+
+  fun scaled(by scalar: T) let -> Vec4<T> {
+    return (
+      self.0 * scalar,
+      self.1 * scalar,
+      self.2 * scalar,
+      self.3 * scalar
+    )
+  }
+}
+
+trait SquareMatrix<V> {
+  fun applied(to v: let V) let -> V
+  fun times(rhs: let Self) let -> Self
+}
+
+given Mat4x4<Float32> is SquareMatrix<Vec4<Float32>> {
+  fun applied(to v: let Vec4<Float32>) let -> Vec4<Float32> {
+    return Builtin.matrix_multiply(matrix: self, vector: v)
+  }
+
+  fun times(rhs: let Self) let -> Self {
+    return Builtin.matrix_product(lhs: self, rhs: rhs)
+  }
+}
+
+given Mat4x4<Float64> is SquareMatrix<Vec4<Float64>> {
+  fun applied(to v: let Vec4<Float64>) let -> Vec4<Float64> {
+    return Builtin.matrix_multiply(matrix: self, vector: v)
+  }
+
+  fun times(rhs: let Self) let -> Self {
+    return Builtin.matrix_product(lhs: self, rhs: rhs)
+  }
+}
+
+fun applyMatrix<A, V where A is SquareMatrix<V>>(a: let A, v: let V) -> V {
+  return a.applied(to: v)
+}
+
+fun matrixProduct<A, V where A is SquareMatrix<V>>(a: let A, b: let A) -> A {
+  return a.times(b)
+}
+
+extension Mat4x4<Float32> {
+  fun infix* (other: let Self) let -> Self {
+    return matrixProduct<Mat4x4<Float32>, Vec4<Float32>>(self, other)
+  }
+
+  static fun identity() -> Mat4x4<Float32> {
+    let z = 0.0 as Float32
+    let o = 1.0 as Float32
+    return (
+      (o.copy(), z.copy(), z.copy(), z.copy()),
+      (z.copy(), o.copy(), z.copy(), z.copy()),
+      (z.copy(), z.copy(), o.copy(), z.copy()),
+      (z.copy(), z.copy(), z.copy(), o.copy())
+    )
+  }
+
+  static fun rotate_x(angle: Float32) -> Mat4x4<Float32> {
+    let c = angle.cos()
+    let s = angle.sin()
+    let z = 0.0 as Float32
+    let o = 1.0 as Float32
+    return (
+      (o.copy(), z.copy(), z.copy(), z.copy()),
+      (z.copy(), c.copy(), s.copy(), z.copy()),
+      (z.copy(), s.prefix-(), c.copy(), z.copy()),
+      (z.copy(), z.copy(), z.copy(), o.copy())
+    )
+  }
+
+  static fun rotate_z(angle: Float32) -> Mat4x4<Float32> {
+    let c = angle.cos()
+    let s = angle.sin()
+    let z = 0.0 as Float32
+    let o = 1.0 as Float32
+    return (
+      (c.copy(), s.copy(), z.copy(), z.copy()),
+      (s.prefix-(), c.copy(), z.copy(), z.copy()),
+      (z.copy(), z.copy(), o.copy(), z.copy()),
+      (z.copy(), z.copy(), z.copy(), o.copy())
+    )
+  }
+
+  // A point has homogeneous coordinate 1, so translation is included.
+  fun transform(p: let Vec3<Float32>) let -> Vec3<Float32> {
+    let v: Vec4<Float32> = (p.0.copy(), p.1.copy(), p.2.copy(), (1.0 as Float32))
+    let r = applyMatrix(self, v)
+    return (r.0.copy(), r.1.copy(), r.2.copy())
+  }
+}
+
+fun deg2rad(a: Float32) -> Float32 {
+  // TODO: Replace with the supported Float32 representation of π.
+  return (a * (3.14159265358979323846 as Float32)) / (180.0 as Float32)
+}
+
+
+fun sd_box(p: let Vec3<Float32>, b: let Vec3<Float32>) -> Float32 {
+  let q: Vec3<Float32> = (
+    p.0.abs() - b.0,
+    p.1.abs() - b.1,
+    p.2.abs() - b.2
+  )
+
+  let zero: Vec3<Float32> = ((0.0 as Float32), (0.0 as Float32), (0.0 as Float32))
+  let outside = q.max(zero)
+
+  let inside = Float32.min(
+    Float32.max(q.0, Float32.max(q.1, q.2)),
+    0.0 as Float32
+  )
+
+  return outside.norm() + inside
+}
+
+fun sd_cylinder_x(p: let Vec3<Float32>, r: Float32) -> Float32 {
+  (p.1 * p.1 + p.2 * p.2).sqrt() - r
+}
+
+fun sd_cylinder_y(p: let Vec3<Float32>, r: Float32) -> Float32 {
+  (p.0 * p.0 + p.2 * p.2).sqrt() - r
+}
+
+fun sd_cylinder_z(p: let Vec3<Float32>, r: Float32) -> Float32 {
+  return (p.0 * p.0 + p.1 * p.1).sqrt() - r
+}
+
+fun sdf(p: let Vec3<Float32>, time: Float32) -> Float32 {
+  let rot_x = Mat4x4<Float32>.rotate_x(time * (0.50 as Float32))
+  let rot_z = Mat4x4<Float32>.rotate_z(time * (0.35 as Float32))
+  let rot_p = (rot_x * rot_z).transform(p)
+
+  let box: Vec3<Float32> = ((40.0 as Float32), (40.0 as Float32), (40.0 as Float32))
+  let d_box = sd_box(rot_p, box)
+
+  let r = 25.0 as Float32
+
+  let c_x = sd_cylinder_x(rot_p, r)
+  let c_y = sd_cylinder_y(rot_p, r)
+  let c_z = sd_cylinder_z(rot_p, r)
+
+  let d_cyls = Float32.min(c_x, Float32.min(c_y, c_z))
+
+  return Float32.max(d_box, -d_cyls)
+}
+
+fun march_ray(
+  cam_pos: let Vec3<Float32>,
+  ray_dir: let Vec3<Float32>,
+  pixel_size_ratio: Float32,
+  time: Float32
+) -> Float32 {
+  let max_steps = 100
+  let max_dist = 400.0 as Float32
+
+  var t = 0.0 as Float32
+  var num_steps = 0
+
+  while num_steps < max_steps && t < max_dist {
+    let cur_pos = cam_pos + ray_dir * t
+    let dist = sdf(cur_pos, time)
+
+    let epsilon = Float32.max(t * pixel_size_ratio, 0.001 as Float32)
+
+    if dist < epsilon {
+      break
+    }
+
+    t += dist
+    num_steps += 1
+  }
+
+  if num_steps == max_steps || t > max_dist {
+    return (1.0 as Float32) / (0.0 as Float32)
+  }
+
+  return t
+}
+
+// Keep a concrete entry point for inspecting generated assembly.
+public fun matrixVectorMultiply(
+  m: let Mat4x4<Float32>, v: let Vec4<Float32>
+) -> Vec4<Float32> {
+  return applyMatrix(m, v)
+}
+
+public fun main() {
+  // Repeated tuples and the explicit aliases are interchangeable.
+  let u: Vec2<Float64> = (2.0, 3.0)
+  let v: Float64[2] = (4.0, 5.0)
+  precondition(u.dot(v) == 23.0)
+
+  let a: Mat4x4<Float32> = (
+    ((1.0 as Float32), (2.0 as Float32), (3.0 as Float32), (4.0 as Float32)),
+    ((5.0 as Float32), (6.0 as Float32), (7.0 as Float32), (8.0 as Float32)),
+    ((9.0 as Float32), (10.0 as Float32), (11.0 as Float32), (12.0 as Float32)),
+    ((13.0 as Float32), (14.0 as Float32), (15.0 as Float32), (16.0 as Float32))
+  )
+  let r = matrixVectorMultiply(a, a.0)
+  precondition(r.0 == (90.0 as Float32))
+  precondition(r.1 == (100.0 as Float32))
+  precondition(r.2 == (110.0 as Float32))
+  precondition(r.3 == (120.0 as Float32))
+
+  // A permutation on the right swaps columns. On the left it would swap rows.
+  let zero = 0.0 as Float32
+  let one = 1.0 as Float32
+  let b: Mat4x4<Float32> = (
+    (zero.copy(), one.copy(), zero.copy(), zero.copy()),
+    (one.copy(), zero.copy(), zero.copy(), zero.copy()),
+    (zero.copy(), zero.copy(), one.copy(), zero.copy()),
+    (zero.copy(), zero.copy(), zero.copy(), one.copy())
+  )
+  let p = matrixProduct<Mat4x4<Float32>, Vec4<Float32>>(a, b)
+  precondition(p.0.0 == a.1.0)
+  precondition(p.0.1 == a.1.1)
+  precondition(p.0.2 == a.1.2)
+  precondition(p.0.3 == a.1.3)
+  precondition(p.1.0 == a.0.0)
+  precondition(p.1.1 == a.0.1)
+  precondition(p.1.2 == a.0.2)
+  precondition(p.1.3 == a.0.3)
+  precondition(p.2.0 == a.2.0)
+  precondition(p.2.1 == a.2.1)
+  precondition(p.2.2 == a.2.2)
+  precondition(p.2.3 == a.2.3)
+  precondition(p.3.0 == a.3.0)
+  precondition(p.3.1 == a.3.1)
+  precondition(p.3.2 == a.3.2)
+  precondition(p.3.3 == a.3.3)
+
+  let axis: Float32[3] = ((3.0 as Float32), (4.0 as Float32), zero.copy())
+  precondition(axis.norm() == (5.0 as Float32))
+
+  // Treat the last column as translation.
+  let point: Vec3<Float32> = (one.copy(), (2.0 as Float32), (3.0 as Float32))
+  let q = a.transform(point)
+  precondition(q.0 == (51.0 as Float32))
+  precondition(q.1 == (58.0 as Float32))
+  precondition(q.2 == (65.0 as Float32))
+
+  // The same generic entry point with a different scalar.
+  let d: Float64[4] = (1.0, 2.0, 3.0, 4.0)
+  let twice = d.scaled(by: 2.0)
+  let sum = d.adding(d)
+  precondition(twice.0 == 2.0)
+  precondition(twice.1 == 4.0)
+  precondition(twice.2 == 6.0)
+  precondition(twice.3 == 8.0)
+  precondition(sum.0 == twice.0)
+  precondition(sum.1 == twice.1)
+  precondition(sum.2 == twice.2)
+  precondition(sum.3 == twice.3)
+
+  let m: Mat4x4<Float64> = (
+    (1.0, 2.0, 3.0, 4.0),
+    (1.0, 2.0, 3.0, 4.0),
+    (1.0, 2.0, 3.0, 4.0),
+    (1.0, 2.0, 3.0, 4.0)
+  )
+  let y = applyMatrix(m, d)
+  precondition(y.0 == 10.0)
+  precondition(y.1 == 20.0)
+  precondition(y.2 == 30.0)
+  precondition(y.3 == 40.0)
+  let mm = matrixProduct<Mat4x4<Float64>, Vec4<Float64>>(m, m)
+  precondition(mm.0.0 == 10.0)
+  precondition(mm.1.1 == 20.0)
+  precondition(mm.2.2 == 30.0)
+  precondition(mm.3.3 == 40.0)
+}

@@ -245,6 +245,17 @@ private typealias Module = FrontEnd.Module
       moduleSearchPath: Array(moduleSearchPath.uniqued()))
 
     do {
+//      for f in _inputs.wrappedValue {
+//        do {
+//          let p = try await Program.loadForInterpretation(from: f)
+//          try p.interpret()
+//        } catch let error {
+//          print("got an error interpreting \(f): \(error.localizedDescription)")
+//        }
+//      }
+
+
+
       // Load the imported modules.
       if !noStandardLibrary {
         note("load the Hylo standard library")
@@ -368,9 +379,10 @@ private typealias Module = FrontEnd.Module
   ///   - the native CPU of the host when "native" is specified;
   ///   - the raw `--cpu` argument value otherwise.
   private func resolveCPU(crossCompiling: Bool) throws -> String {
-    switch (targetCPU ?? "generic") {
+    let defaultCPU = crossCompiling ? "generic" : "native"
+    return switch (targetCPU ?? defaultCPU) {
     case "generic":
-      "" // Use generic CPU (inferred from triple)
+      ""
 
     case "native" where !crossCompiling:
       TargetSpecification.hostCPUName
@@ -386,20 +398,27 @@ private typealias Module = FrontEnd.Module
       explicit
     }
   }
-
   /// Returns the CPU features described by the CLI options.
   ///
   /// - Returns:
   ///   - "" (generic target) when nothing or "generic" is specified for `--cpu-features`;
   ///   - the native CPU features of the host when "native" is specified;
   ///   - the raw `--cpu-features` argument value otherwise.
-  private func resolveCPUFeatures(crossCompiling: Bool) throws -> String {
-    switch (targetCPUFeatures ?? "generic") {
+  private func resolveCPUFeatures(
+    crossCompiling: Bool
+  ) throws -> String {
+    let useNativeFeatures =
+      !crossCompiling &&
+      (targetCPU == nil || targetCPU == "native")
+
+    let defaultFeatures = useNativeFeatures ? "native" : "generic"
+
+    return switch (targetCPUFeatures ?? defaultFeatures) {
     case "generic":
-      "" // Use only generic cpu features.
+      ""
 
     case "native" where !crossCompiling:
-        TargetSpecification.hostCPUFeatures
+      TargetSpecification.hostCPUFeatures
 
     case "native":
       throw ValidationError(

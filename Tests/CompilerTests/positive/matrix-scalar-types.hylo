@@ -1,0 +1,59 @@
+//! stage:llvm
+//
+// Exercise the scalar-type contract independently of the standard library's
+// choice of numeric wrappers. In particular, fp128 and i128 must reach LLVM
+// even when the target cannot represent them as native SIMD lanes.
+
+public fun signed8(m: let Int8[2][2], v: let Int8[2]) -> Int8[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun unsigned8(m: let UInt8[2][2], v: let UInt8[2]) -> UInt8[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun signed16(m: let Int16[2][2], v: let Int16[2]) -> Int16[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun unsigned16(m: let UInt16[2][2], v: let UInt16[2]) -> UInt16[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun unsigned32(m: let UInt32[2][2], v: let UInt32[2]) -> UInt32[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun signed64(m: let Int64[2][2], v: let Int64[2]) -> Int64[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun unsigned64(m: let UInt64[2][2], v: let UInt64[2]) -> UInt64[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+// The compiler's integer machine type is signless. Wrapping addition and
+// multiplication have the same result for signed and unsigned representations.
+public fun wide(m: let Builtin.i128[2][2], v: let Builtin.i128[2]) -> Builtin.i128[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+// Non-power-of-two widths must not require a matrix intrinsic or a SIMD type.
+public fun unusual(m: let Builtin.i24[2][2], v: let Builtin.i24[2]) -> Builtin.i24[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun half(m: let Builtin.float16[2][2], v: let Builtin.float16[2]) -> Builtin.float16[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun quad(m: let Builtin.float128[2][2], v: let Builtin.float128[2]) -> Builtin.float128[2] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+// A rectangular wide matrix-matrix product also takes the scalar fallback.
+public fun wideProduct(
+  a: let Builtin.i128[3][2], b: let Builtin.i128[2][2]
+) -> Builtin.i128[3][2] {
+  return Builtin.matrix_product(lhs: a, rhs: b)
+}

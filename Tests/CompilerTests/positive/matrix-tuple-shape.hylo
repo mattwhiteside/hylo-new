@@ -1,0 +1,16 @@
+//! stage:llvm
+
+struct V3 is Deinitializable {
+  var x: Float64
+  var y: Float64
+  var z: Float64
+  memberwise init
+}
+
+public given V3 is Movable {}
+
+// Hylo already has fixed-size tuple type expressions, even without integer generics.
+// The outer tuple contains two columns, each of length three.
+public fun rectangular(m: let Float64[3][2], v: let Float64[2]) -> V3 {
+  return Builtin.matrix_multiply_as(matrix: m, vector: v)
+}

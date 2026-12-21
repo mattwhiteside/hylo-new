@@ -1,0 +1,6 @@
+//! stage:lowering
+
+// Two input columns but a three-component input vector.
+fun wrong(m: let Float64[2][2], v: let Float64[3]) -> Float64[3] {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}

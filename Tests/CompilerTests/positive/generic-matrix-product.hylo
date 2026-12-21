@@ -1,0 +1,125 @@
+//! optimizations:all
+//
+// Dimensions are determined by the concrete aggregate shape. The vector and matrix
+// record declarations are generic in their scalar type, with fixed arity for now.
+
+struct V2<T> {
+  var x: T
+  var y: T
+  memberwise init
+}
+
+struct V3<T> {
+  var x: T
+  var y: T
+  var z: T
+  memberwise init
+}
+
+struct M2x2<T> {
+  var c0: V2<T>
+  var c1: V2<T>
+  memberwise init
+}
+
+struct M3x2<T> {
+  var c0: V3<T>
+  var c1: V3<T>
+  memberwise init
+}
+
+struct M3x3<T> {
+  var c0: V3<T>
+  var c1: V3<T>
+  var c2: V3<T>
+  memberwise init
+}
+
+public given V2<Float64> is Deinitializable {}
+public given V2<Float64> is Movable {}
+public given V3<Float64> is Deinitializable {}
+public given V3<Float64> is Movable {}
+public given M2x2<Float64> is Deinitializable {}
+public given M2x2<Float64> is Movable {}
+public given M3x2<Float64> is Deinitializable {}
+public given M3x2<Float64> is Movable {}
+
+public given V3<Float32> is Deinitializable {}
+public given V3<Float32> is Movable {}
+public given M3x3<Float32> is Deinitializable {}
+public given M3x3<Float32> is Movable {}
+
+public given V2<Int32> is Deinitializable {}
+public given V2<Int32> is Movable {}
+public given M2x2<Int32> is Deinitializable {}
+public given M2x2<Int32> is Movable {}
+
+// Public wrappers remain independently inspectable even if main is folded.
+public fun square64(m: let M2x2<Float64>, v: let V2<Float64>) -> V2<Float64> {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun square32(m: let M3x3<Float32>, v: let V3<Float32>) -> V3<Float32> {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun rectangular(m: let M3x2<Float64>, v: let V2<Float64>) -> V3<Float64> {
+  sink let r: V3<Float64> = Builtin.matrix_multiply_as(matrix: m, vector: v)
+  return r
+}
+
+public fun product(a: let M3x2<Float64>, b: let M2x2<Float64>) -> M3x2<Float64> {
+  sink let r: M3x2<Float64> = Builtin.matrix_product(lhs: a, rhs: b)
+  return r
+}
+
+public fun squareInteger(m: let M2x2<Int32>, v: let V2<Int32>) -> V2<Int32> {
+  return Builtin.matrix_multiply(matrix: m, vector: v)
+}
+
+public fun main() {
+  let m = M2x2<Float64>(
+    c0: V2<Float64>(x: 1.0, y: 2.0),
+    c1: V2<Float64>(x: 3.0, y: 4.0))
+  let v = V2<Float64>(x: 5.0, y: 6.0)
+  let r = square64(m, v)
+  precondition(r.x == (23.0 as Float64))
+  precondition(r.y == (34.0 as Float64))
+
+  let a = M3x2<Float64>(
+    c0: V3<Float64>(x: 1.0, y: 2.0, z: 3.0),
+    c1: V3<Float64>(x: 4.0, y: 5.0, z: 6.0))
+  let b = M2x2<Float64>(
+    c0: V2<Float64>(x: 7.0, y: 8.0),
+    c1: V2<Float64>(x: 9.0, y: 10.0))
+  let q = rectangular(a, b.c0)
+  precondition(q.x == (39.0 as Float64))
+  precondition(q.y == (54.0 as Float64))
+  precondition(q.z == (69.0 as Float64))
+
+  let c = product(a, b)
+  precondition(c.c0.x == (39.0 as Float64))
+  precondition(c.c0.y == (54.0 as Float64))
+  precondition(c.c0.z == (69.0 as Float64))
+  precondition(c.c1.x == (49.0 as Float64))
+  precondition(c.c1.y == (68.0 as Float64))
+  precondition(c.c1.z == (87.0 as Float64))
+
+  let m32 = M3x3<Float32>(
+    c0: V3<Float32>(x: (1.0 as Float32), y: (2.0 as Float32), z: (3.0 as Float32)),
+    c1: V3<Float32>(x: (4.0 as Float32), y: (5.0 as Float32), z: (6.0 as Float32)),
+    c2: V3<Float32>(x: (7.0 as Float32), y: (8.0 as Float32), z: (9.0 as Float32)))
+  let v32 = V3<Float32>(x: (2.0 as Float32), y: (3.0 as Float32), z: (4.0 as Float32))
+  let r32 = square32(m32, v32)
+  precondition(r32.x == (42.0 as Float32))
+  precondition(r32.y == (51.0 as Float32))
+  precondition(r32.z == (60.0 as Float32))
+
+  let mi = M2x2<Int32>(
+    c0: V2<Int32>(x: (1 as Int32), y: (2 as Int32)),
+    c1: V2<Int32>(x: (3 as Int32), y: (4 as Int32)))
+  let vi = V2<Int32>(x: (5 as Int32), y: (6 as Int32))
+  let ri = squareInteger(mi, vi)
+  precondition(ri.x == (23 as Int32))
+  precondition(ri.y == (34 as Int32))
+}
