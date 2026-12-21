@@ -392,6 +392,18 @@ extension Program {
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
+    case .fsqrt(let f, let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      let sqrt = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.sqrt,
+        for: [metadata(of: t, in: &ctx.module).llvm]
+      )!
+      let i = ctx.module.llvm.insertCall(
+        sqrt, on: [xs[0]], at: ctx.insertionPoint!
+      )
+      ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
+      ctx.value[v] = i.v
+
     case .urem(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUnsignedRem(xs[0], xs[1], at: ctx.insertionPoint!).v
@@ -462,6 +474,30 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToSI(
         xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
+    case .fsin(let f, let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      let sin = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.sin,
+        for: [metadata(of: t, in: &ctx.module).llvm]
+      )!
+      let i = ctx.module.llvm.insertCall(
+        sin, on: [xs[0]], at: ctx.insertionPoint!
+      )
+      ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
+      ctx.value[v] = i.v
+
+    case .fcos(let f, let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      let cos = ctx.module.llvm.intrinsic(
+        named: IntrinsicFunction.llvm.cos,
+        for: [metadata(of: t, in: &ctx.module).llvm]
+      )!
+      let i = ctx.module.llvm.insertCall(
+        cos, on: [xs[0]], at: ctx.insertionPoint!
+      )
+      ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
+      ctx.value[v] = i.v
 
     case .ctpop(let t):
       let integer = metadata(of: t, in: &ctx.module)

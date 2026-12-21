@@ -158,6 +158,8 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// In LLVM: `fdiv`.
   case fdiv(MathFlags, MachineType.ID)
 
+  case fsqrt(MathFlags, MachineType.ID)
+
   /// In LLVM: `frem`.
   case frem(MathFlags, MachineType.ID)
 
@@ -175,6 +177,12 @@ public enum BuiltinFunction: Hashable, Sendable {
 
   /// In LLVM: `fptosi`.
   case fptosi(MachineType.ID, MachineType.ID)
+
+  /// In LLVM: `llvm.sin`.
+  case fsin(MathFlags, MachineType.ID)
+
+  /// In LLVM: `llvm.cos`.
+  case fcos(MathFlags, MachineType.ID)
 
   case ctpop(MachineType.ID)
 
@@ -534,6 +542,8 @@ extension BuiltinFunction {
       return s.demand(Arrow(t, t, to: t)).erased
     case .fdiv(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
+    case .fsqrt(_, let t):
+      return s.demand(Arrow(t, to: t)).erased
     case .frem(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .fcmp(_, _, let t):
@@ -546,6 +556,10 @@ extension BuiltinFunction {
       return s.demand(Arrow(f, to: d)).erased
     case .fptosi(let f, let d):
       return s.demand(Arrow(f, to: d)).erased
+    case .fsin(_, let t):
+      return s.demand(Arrow(t, to: t)).erased
+    case .fcos(_, let t):
+      return s.demand(Arrow(t, to: t)).erased
     case .ctpop(let t):
       return s.demand(Arrow(t, to: t)).erased
     case .ctlz(let t):
@@ -892,6 +906,10 @@ extension BuiltinFunction: Showable {
       return printer.format("fdiv_%T", [t.erased])
     case .fdiv(let f, let t):
       return printer.format("fdiv_\(f)_%T", [t.erased])
+    case .fsqrt(let f, let t) where f.isEmpty:
+      return printer.format("fsqrt_%T", [t.erased])
+    case .fsqrt(let f, let t):
+      return printer.format("fsqrt_\(f)_%T", [t.erased])
     case .frem(let f, let t) where f.isEmpty:
       return printer.format("frem_%T", [t.erased])
     case .frem(let f, let t):
@@ -908,6 +926,14 @@ extension BuiltinFunction: Showable {
       return printer.format("fptoui_%T_%T", [l.erased, r.erased])
     case .fptosi(let l, let r):
       return printer.format("fptosi_%T_%T", [l.erased, r.erased])
+    case .fsin(let f, let t) where f.isEmpty:
+      return printer.format("fsin_%T", [t.erased])
+    case .fsin(let f, let t):
+      return printer.format("fsin_\(f)_%T", [t.erased])
+    case .fcos(let f, let t) where f.isEmpty:
+      return printer.format("fcos_%T", [t.erased])
+    case .fcos(let f, let t):
+      return printer.format("fcos_\(f)_%T", [t.erased])
     case .ctpop(let t):
       return printer.format("ctpop_%T", [t.erased])
     case .ctlz(let t):
@@ -1300,6 +1326,10 @@ extension BuiltinFunction {
       guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
       self = .fdiv(p, s.demand(t))
 
+    case "fsqrt":
+      guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
+      self = .fsqrt(p, s.demand(t))
+
     case "frem":
       guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
       self = .frem(p, s.demand(t))
@@ -1323,6 +1353,14 @@ extension BuiltinFunction {
     case "fptosi":
       guard let (f, d) = (machineType + machineType)(&tokens) else { return nil }
       self = .fptosi(s.demand(f), s.demand(d))
+
+    case "fsin":
+      guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
+      self = .fsin(p, s.demand(t))
+
+    case "fcos":
+      guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
+      self = .fcos(p, s.demand(t))
 
     case "ctpop":
       guard let t = machineType(&tokens) else { return nil }
