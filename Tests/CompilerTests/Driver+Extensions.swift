@@ -49,7 +49,7 @@ internal actor StandardLibraryCache {
       var driver = Driver(
         moduleCachePath: moduleCachePath,
         targetSpecification: target,
-        optimization: .default,
+        optimization: .none,
         relocation: relocation)
 
       // Compile the standard library.

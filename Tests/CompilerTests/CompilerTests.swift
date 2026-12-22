@@ -8,6 +8,7 @@ import StableCollections
 import Subprocess
 import SwiftyLLVM
 import Testing
+import OrderedCollections
 
 #if canImport(System)
 import System
