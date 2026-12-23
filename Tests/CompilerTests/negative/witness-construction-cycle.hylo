@@ -1,0 +1,19 @@
+//! stage:typing no-std
+
+trait RootA {}
+trait RootB {}
+trait Left refines RootA {}
+trait Right refines RootB {}
+
+// Each refinement can be resolved in isolation using the other declaration.
+given <T is Left> => T is RootB {}
+given <T is Right> => T is RootA {}
+
+struct Seed {}
+given Seed is Left {}
+given Seed is Right {}
+
+// Reversing declaration order must also fail.
+struct Other {}
+given Other is Right {}
+given Other is Left {}

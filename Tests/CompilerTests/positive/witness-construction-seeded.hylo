@@ -1,0 +1,25 @@
+//! exit-status:42
+
+// The rules form a cycle, but constructing Target<Int32> has a finite proof.
+trait Source { fun seed() -> Int32 }
+trait Target { fun answer() -> Int32 }
+
+given Int32 is Source { fun seed() -> Int32 { 40 } }
+given <T is Source> => T is Target {
+  fun answer() -> Int32 { self.seed() + (2 as Int32) }
+}
+given <T is Target> => T is Source { fun seed() -> Int32 { 10 } }
+
+@inline(never)
+fun consume<T is Target>(x: T) -> Int32 { return x.answer() }
+
+@inline(never)
+fun throughSource<T is Source>(x: T) -> Int32 { return consume(x) }
+
+public fun main() -> Int32 {
+  let x: Int32 = 0
+  if consume(x) == (42 as Int32) {
+    return throughSource(x)
+  }
+  return 99
+}

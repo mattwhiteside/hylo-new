@@ -41,6 +41,11 @@ public struct Typer {
       program.initializeStandardLibraryCaches()
     }
     for d in program[module].topLevelDeclarations { check(d) }
+
+    // A prerequisite can refer to a conformance checked later in the module.
+    if !program[module].containsError {
+      for d in program.witnessConstructionErrors(in: module) { report(d) }
+    }
   }
 
   /// Returns the resources held by this instance.

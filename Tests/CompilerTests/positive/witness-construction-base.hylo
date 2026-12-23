@@ -1,0 +1,21 @@
+//! stage:typing no-std
+
+trait RootA {}
+trait RootB {}
+trait Left refines RootA {}
+trait Right refines RootB {}
+given <T is Left> => T is RootB {}
+given <T is Right> => T is RootA {}
+
+struct Seed {}
+given Seed is Left {}
+given Seed is Right {}
+
+// This independent witness breaks the cycle even when declared last.
+given Seed is RootA {}
+
+// Both of these witnesses may depend on the same completed Left table.
+trait First refines Left {}
+trait Second refines Left {}
+given Seed is First {}
+given Seed is Second {}

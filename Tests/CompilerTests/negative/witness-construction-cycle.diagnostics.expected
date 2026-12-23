@@ -1,0 +1,12 @@
+negative/witness-construction-cycle.hylo:13.1-6: error: cyclic conformance construction for 'Left<Seed>'
+given Seed is Left {}
+~~~~~
+negative/witness-construction-cycle.hylo:14.1-6: note: constructing 'Right<Seed>' requires 'Left<Seed>'
+given Seed is Right {}
+~~~~~
+negative/witness-construction-cycle.hylo:18.1-6: error: cyclic conformance construction for 'Right<Other>'
+given Other is Right {}
+~~~~~
+negative/witness-construction-cycle.hylo:19.1-6: note: constructing 'Left<Other>' requires 'Right<Other>'
+given Other is Left {}
+~~~~~

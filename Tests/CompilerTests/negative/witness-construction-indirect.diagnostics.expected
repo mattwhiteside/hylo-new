@@ -1,0 +1,9 @@
+negative/witness-construction-indirect.hylo:18.1-6: error: cyclic conformance construction for 'A<Seed>'
+given Seed is A {}
+~~~~~
+negative/witness-construction-indirect.hylo:19.1-6: note: constructing 'B<Seed>' requires 'C<Seed>'
+given Seed is B {}
+~~~~~
+negative/witness-construction-indirect.hylo:20.1-6: note: constructing 'C<Seed>' requires 'A<Seed>'
+given Seed is C {}
+~~~~~

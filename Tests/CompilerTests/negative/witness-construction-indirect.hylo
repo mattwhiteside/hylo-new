@@ -1,0 +1,20 @@
+//! stage:typing no-std
+
+trait RootA {}
+trait RootB {}
+trait RootC {}
+trait A refines RootA {}
+trait B refines RootB {}
+trait C refines RootC {}
+trait Client refines A {}
+
+given <T is B> => T is RootA {}
+given <T is C> => T is RootB {}
+given <T is A> => T is RootC {}
+
+struct Seed {}
+// Client needs the cycle but is not a member of it.
+given Seed is Client {}
+given Seed is A {}
+given Seed is B {}
+given Seed is C {}
