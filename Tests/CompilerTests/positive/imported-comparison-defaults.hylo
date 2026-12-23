@@ -1,0 +1,31 @@
+// The witness tables in this module need the four default bodies defined in Hylo.
+struct Key {
+  var raw: Int32
+  memberwise init
+}
+
+given Key is Deinitializable {}
+given Key is Equatable {
+  fun infix== (other: Key) -> Bool { self.raw == other.raw }
+}
+given Key is Comparable {
+  fun infix< (other: Key) -> Bool { self.raw < other.raw }
+}
+
+@inline(never)
+fun checkDefaults<T is Comparable>(a: T, b: T) {
+  precondition(a != b)
+  precondition(a <= a)
+  precondition(b > a)
+  precondition(b >= b)
+  precondition(!(a != a))
+  precondition(!(b <= a))
+  precondition(!(a > a))
+  precondition(!(a >= b))
+}
+
+public fun main() {
+  let a = Key(raw: 2 as Int32)
+  let b = Key(raw: 6 as Int32)
+  checkDefaults(a, b)
+}

@@ -483,12 +483,21 @@ public struct Program: Sendable {
   /// Returns `true` if the contents of `d` is visible in all modules.
   ///
   /// The result is `true` if `d` is annotated with `@exposed` or `d` and all the scopes enclosing
-  /// it are public. Note that the scope of an extension is always public. A conformance declared
+  /// it are public. Default implementations and required conformances inherit trait visibility.
+  /// The scope of an extension is always public. A conformance declared
   /// along with a type (e.g., `struct A is P {}`) has no modifiers; it is visible iff the type is.
   public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
     // Is `d` explicitly exposed?
     if annotation("exposed", appliedTo: d) != nil {
       return true
+    }
+
+    // A witness table built in another module can call the trait's default implementation.
+    // Requirements cannot declare their own access modifiers.
+    if let f = cast(d, to: FunctionDeclaration.self), self[f].body != nil,
+      let t = traitRequiring(f)
+    {
+      return isExposed(t)
     }
 
     if let c = cast(d, to: ConformanceDeclaration.self) {

@@ -250,6 +250,26 @@ final class ProgramTests: XCTestCase {
     XCTAssertNil(p.type(maybeAssignedTo: e))
   }
 
+  func testTraitDefaultVisibility() throws {
+    var p = Program(forTesting: true)
+    let m = p.demandModule("Main")
+    _ = p[m].addSource(
+      """
+      public trait Exported { fun visible() {} }
+      trait Internal { fun hidden() {} }
+      """)
+
+    p.assignScopes(m)
+    let v = try XCTUnwrap(p.select(.name("visible")).first)
+    let h = try XCTUnwrap(p.select(.name("hidden")).first)
+    let visible = IRFunction.Name.lowered(try XCTUnwrap(p.castToDeclaration(v)))
+    let hidden = IRFunction.Name.lowered(try XCTUnwrap(p.castToDeclaration(h)))
+    XCTAssertFalse(p.isPrivate(visible, in: m))
+    XCTAssertFalse(p.isPrivate(.existentialized(visible), in: m))
+    XCTAssertTrue(p.isPrivate(hidden, in: m))
+    XCTAssertTrue(p.isPrivate(.existentialized(hidden), in: m))
+  }
+
   func testExternCName() async throws {
     var p = Program(forTesting: true)
     let m = p.demandModule("Main")
