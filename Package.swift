@@ -1,4 +1,4 @@
-// swift-tools-version:6.3
+// swift-tools-version:6.4
 import PackageDescription
 
 #if os(Windows)
@@ -11,12 +11,19 @@ import PackageDescription
 let commonSwiftSettings: [SwiftSetting] = [
   .unsafeFlags(["-warnings-as-errors"]),
   .enableUpcomingFeature("MemberImportVisibility"),
+  //.unsafeFlags(["-warnings-as-errors"])
+  .interoperabilityMode(.Cxx),
+  .enableExperimentalFeature("Lifetimes"),
+  //.enableExperimentalFeature("TupleConformances"),
+  .enableExperimentalFeature("Reparenting"),
+//  .enableExperimentalFeature("SameElementRequirements"),
+//  .unsafeFlags(["-disable-availability-checking"])
 ]
 
 let package = Package(
   name: "Hylo",
   platforms: [
-    .macOS(.v26)
+    .macOS(.v27)
   ],
   products: [
     .executable(name: "hc", targets: ["hc"]),
@@ -55,6 +62,7 @@ let package = Package(
         .target(name: "FrontEnd"),
         .target(name: "HostUtilities"),
         .target(name: "Utilities"),
+        .target(name: "Interpreter"),
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
         .product(name: "SwiftyLLVM", package: "Swifty-LLVM"),
       ],

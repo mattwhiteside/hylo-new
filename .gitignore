@@ -23,3 +23,6 @@ StandardLibrary/**/*.observed
 
 # Local development
 /Playground
+*.trace
+ld-support-*/
+tmp

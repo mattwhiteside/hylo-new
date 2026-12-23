@@ -1,0 +1,136 @@
+{
+    "folders": [
+        {
+            "name": "hylo-new",
+            "path": "."
+        },
+        {
+            "name": "Swift-ImGui-PlusPlus",
+            "path": "../Swift-ImGui-PlusPlus"
+        },
+    ],
+    "launch": {
+        "configurations": [
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Swift-ImGui-PlusPlus}",
+            "name": "Debug Swift-ImGui-PlusPlus-Demo (Swift-ImGui-PlusPlus)",
+            "target": "Swift-ImGui-PlusPlus-Demo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug Swift-ImGui-PlusPlus-Demo (Swift-ImGui-PlusPlus)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Swift-ImGui-PlusPlus}",
+            "name": "Release Swift-ImGui-PlusPlus-Demo (Swift-ImGui-PlusPlus)",
+            "target": "Swift-ImGui-PlusPlus-Demo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release Swift-ImGui-PlusPlus-Demo (Swift-ImGui-PlusPlus)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Debug hc (hylo-new)",
+            "target": "hc",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug hc (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Release hc (hylo-new)",
+            "target": "hc",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release hc (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Debug hylo-demangle (hylo-new)",
+            "target": "hylo-demangle",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug hylo-demangle (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Release hylo-demangle (hylo-new)",
+            "target": "hylo-demangle",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release hylo-demangle (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Debug hc-tests (hylo-new)",
+            "target": "hc-tests",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug hc-tests (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Release hc-tests (hylo-new)",
+            "target": "hc-tests",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release hc-tests (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Debug hc-generate-stdlib (hylo-new)",
+            "target": "hc-generate-stdlib",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug hc-generate-stdlib (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Release hc-generate-stdlib (hylo-new)",
+            "target": "hc-generate-stdlib",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release hc-generate-stdlib (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Debug frontend-smoke-test (hylo-new)",
+            "target": "frontend-smoke-test",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug frontend-smoke-test (hylo-new)"
+          },
+          {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:hylo-new}",
+            "name": "Release frontend-smoke-test (hylo-new)",
+            "target": "frontend-smoke-test",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release frontend-smoke-test (hylo-new)"
+          },
+        ]
+    }
+}
