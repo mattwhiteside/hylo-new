@@ -101,6 +101,7 @@ public struct Program: Sendable {
     var typer = Typer(typing: m, of: consume self, loggingInferenceWhere: isLoggingEnabled)
     typer.apply()
     self = typer.release()
+    traceRefinementWitnesses(in: m)
   }
 
   /// Lowers the contents of `m` to IR.
