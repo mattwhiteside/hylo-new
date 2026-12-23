@@ -1,0 +1,29 @@
+// A conditional conformance on a bare type parameter can use its prerequisites and return Self.
+// No generic literal conversion is required: all literals below have concrete types.
+
+public trait Foo {
+  fun bar() let -> Self
+}
+
+given <Self is Numeric & Copyable & Deinitializable> => Self is Foo {
+  fun bar() let -> Self {
+    var ret = self.copy()
+    &ret += self
+    return ret
+  }
+}
+
+@inline(never)
+public fun through_foo<T is Foo>(x: T) -> T {
+  return x.bar()
+}
+
+public fun main() {
+  let f: Float32 = 5.0
+  let d: Float64 = 8.0
+  let i: Int = 21
+  precondition(f.bar() == (10.0 as Float32))
+  precondition(through_foo(f) == (10.0 as Float32))
+  precondition(through_foo(d) == (16.0 as Float64))
+  precondition(through_foo(i) == (42 as Int))
+}

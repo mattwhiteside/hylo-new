@@ -340,8 +340,11 @@ extension IREmitter {
       var arguments: [IRValue] = []
 
       let n = table.captures.count
-      for i in 0 ..< types.count {
-        let w = me.program.types.demand(any: Metatype(inhabitant: types[i].erased))
+      for p in types {
+        // The type witnesses follow the ordinary captures in the table's argument order,
+        // not necessarily the order of the parameters of this particular entry.
+        let i = table.arguments.parameters.firstIndex(of: p)!
+        let w = me.program.types.demand(any: Metatype(inhabitant: p.erased))
         arguments.append(me._witness_table_capture(n + i, of: .parameter(0), as: w))
       }
       for i in 0 ..< terms.count {
@@ -350,7 +353,10 @@ extension IREmitter {
 
       let callee = me.functionReference(to: mono)
       if poly.isSubscript {
-        unimplemented()
+        let x = me._project(callee, arguments, afterFormingAccesses: true)
+        let k = poly.signature.output.remote!.0
+        let y = me._access([k], from: x)
+        me._yield(y)
       } else {
         let r = arguments.removeLast()
         me._apply(callee, arguments, into: r, argumentAccesses: .formAndClose)
@@ -358,6 +364,8 @@ extension IREmitter {
       me._return()
     }
 
+    // This adapter is generated after the ordinary region-closing pass.
+    applied.closeOpenEndedRegions()
     return program[module].ir.addFunction(applied)
   }
 

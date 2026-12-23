@@ -390,6 +390,14 @@ internal struct IREmitter {
     insertionContext.anchor = program.anchor(introducerOf: d)
     let (_, witness) = currentFunction.signature.output.remote!
 
+    // A conformance constructor can itself use its prerequisites when constructing entries for
+    // refined traits. Make the using parameters available just as in an ordinary function body.
+    for (i, p) in currentFunction.signature.termParameters.enumerated() {
+      if let d = p.declaration {
+        associate(d, with: .parameter(i))
+      }
+    }
+
     // If the conformance is a nested given, we can simply extract the witness from the parameter
     // accepting a witness of a conformance to the enclosing trait.
     if program.isRequirement(d) {

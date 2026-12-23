@@ -1,0 +1,28 @@
+// The VecMath use case, with generic literal conversion deliberately excluded.
+// Numeric already provides the additive identity, so no representation of a literal is needed.
+
+public trait Negatable {
+  fun prefix- () let -> Self
+}
+
+given <Self is Numeric & Copyable & Deinitializable> => Self is Negatable {
+  fun prefix-() let -> Self {
+    return Self.zero() - self
+  }
+}
+
+extension <Self is Numeric & Copyable & Deinitializable & Comparable> Self {
+  fun abs() let -> Self {
+    if self < Self.zero() { self.prefix-().copy() } else { self.copy() }
+  }
+}
+
+public fun main() {
+  let positive = 5.0 as Float32
+  let negative = Float32.zero() - positive
+  precondition(positive.abs() == positive)
+  precondition(negative.abs() == positive)
+
+  let other = 8.0 as Float64
+  precondition((Float64.zero() - other).abs() == other)
+}

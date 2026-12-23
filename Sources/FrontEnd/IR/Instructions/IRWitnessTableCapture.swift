@@ -42,6 +42,11 @@ public struct IRWitnessTableCapture: Instruction {
     .place(captureType)
   }
 
+  /// The projected capture must not outlive the witness table that owns it.
+  public var isExtendingOperandLifetimes: Bool {
+    true
+  }
+
 }
 
 extension IRWitnessTableCapture: Showable {

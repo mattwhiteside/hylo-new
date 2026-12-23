@@ -487,24 +487,42 @@ public struct Program: Sendable {
   /// along with a type (e.g., `struct A is P {}`) has no modifiers; it is visible iff the type is.
   public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
     // Is `d` explicitly exposed?
-    if (annotation("exposed", appliedTo: d) != nil) { return true }
+    if annotation("exposed", appliedTo: d) != nil {
+      return true
+    }
 
-    // A conformance declared along with a type is as visible as that type.
-    if let c = cast(d, to: ConformanceDeclaration.self), self[c].isAdjunct {
-      let p = parent(containing: c).node!
-      if let t = cast(p, to: StructDeclaration.self) { return isExposed(t) }
-      if let t = cast(p, to: EnumDeclaration.self) { return isExposed(t) }
+    if let c = cast(d, to: ConformanceDeclaration.self) {
+      // A conformance required by a trait inherits the trait's visibility.
+      if let t = traitRequiring(c) {
+        return isExposed(t)
+      }
+
+      // An adjunct conformance inherits the visibility of its type.
+      if self[c].isAdjunct {
+        let p = parent(containing: c).node!
+
+        if let t = cast(p, to: StructDeclaration.self) {
+          return isExposed(t)
+        }
+
+        if let t = cast(p, to: EnumDeclaration.self) {
+          return isExposed(t)
+        }
+      }
     }
 
     // Otherwise, `d` and its enclosing scopes must be public.
-    if !self[d].is(.public) { return false }
+    if !self[d].is(.public) {
+      return false
+    }
+
     var p = parent(containing: d)
     while let a = p.node, isPublicScope(a) {
       p = parent(containing: a)
     }
+
     return p.isFile
   }
-
   /// Returns `true` iff `n` delineates a public scope.
   public func isPublicScope<T: SyntaxIdentity>(_ n: T) -> Bool {
     if tag(of: n) == ExtensionDeclaration.self {
@@ -1972,7 +1990,7 @@ extension Program {
 
     /// `Hylo.Movable.take_value(from:)`
     case movableTakeValue = "Movable.take_value(from:)"
-    
+
     /// `Hylo.Movable.take_value(from:)@set`
     case movableTakeValueSet = "Movable.take_value(from:)@set"
 
@@ -2060,7 +2078,7 @@ extension Program {
     switch k {
     case .inout: standardLibraryDeclaration(.movableTakeValueInout)
     case .set: standardLibraryDeclaration(.movableTakeValueSet)
-    default: preconditionFailure("unexpected access effect \(k)") 
+    default: preconditionFailure("unexpected access effect \(k)")
     }
   }
 

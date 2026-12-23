@@ -1,0 +1,21 @@
+// A subscript requirement uses the same captured type witness as a function requirement.
+
+trait Borrowable {
+  subscript view() let -> Self
+}
+
+given <T is Copyable> => T is Borrowable {
+  subscript view() let -> T {
+    yield self
+  }
+}
+
+@inline(never)
+fun through_view<T is Borrowable & Copyable>(x: T) -> T {
+  return x.view[].copy()
+}
+
+public fun main() {
+  let x: Float32 = 5.0
+  precondition(through_view(x) == x)
+}

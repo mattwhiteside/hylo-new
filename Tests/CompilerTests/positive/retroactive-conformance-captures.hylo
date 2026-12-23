@@ -1,0 +1,46 @@
+//! exit-status:42
+
+// Distinct witnesses must be passed in declaration order. Also exercise forwarding a
+// prerequisite into a refined trait's witness table and chaining retroactive conformances.
+
+trait Left {
+  fun left() -> Int32
+}
+
+trait Right {
+  fun right() -> Int32
+}
+
+trait Combined refines Left {
+  fun combined() -> Int32
+}
+
+trait Answer {
+  fun answer() -> Int32
+}
+
+given Int32 is Left {
+  fun left() -> Int32 { 44 }
+}
+
+given Int32 is Right {
+  fun right() -> Int32 { 2 }
+}
+
+given <T is Left & Right> => T is Combined {
+  fun combined() -> Int32 { self.left() - self.right() }
+}
+
+given <T is Combined> => T is Answer {
+  fun answer() -> Int32 { self.combined() }
+}
+
+@inline(never)
+fun through_answer<T is Answer>(x: T) -> Int32 {
+  return x.answer()
+}
+
+public fun main() -> Int32 {
+  let x: Int32 = 0
+  return through_answer(x)
+}
