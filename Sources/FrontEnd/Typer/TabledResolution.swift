@@ -82,6 +82,10 @@ internal struct TabledResolution {
   private var ready = Heap<Entry>()
   private var order: [Int] = []
 
+  /// Opt in separately from v10. A trial never shares facts with another scope.
+  internal static let useCongruence = ProcessInfo.processInfo.environment["HYLO_CONGRUENCE_CLOSURE"] == "1"
+  internal var equality: CongruenceClosure?
+
   internal init() {}
 
   /// The work list may grow while a caller is expanding earlier entries.
@@ -214,6 +218,14 @@ internal struct TabledResolution {
       "rules": String(rules.count), "settled": String(order.count),
       "mode": mode.rawValue, "result": reason ?? "resolved",
     ]
+    if let cc = equality {
+      row["ccQueries"] = String(cc.queries)
+      row["ccProven"] = String(cc.proven)
+      row["ccFacts"] = String(cc.factCount)
+      row["ccLifts"] = String(cc.lifts)
+      row["ccTerms"] = String(cc.termCount)
+      row["ccMerges"] = String(cc.certificate.count)
+    }
     if let reference {
       row["legacy"] = String(reference.count)
       row["rounds"] = String(rounds)

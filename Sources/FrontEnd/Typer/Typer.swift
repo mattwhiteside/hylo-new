@@ -22,6 +22,7 @@ public struct Typer {
 
   /// Experiments run on a private typer with recursive experiments disabled.
   internal var tabledMode = TabledResolution.Mode.configured
+  internal var useCongruence = TabledResolution.useCongruence
   private var isResolutionTrial = false
 
   /// The maximum depth of a derivation during implicit search.
@@ -3841,11 +3842,29 @@ public struct Typer {
     let reason: String?
     var id = 0
     do {
-      try trial.expand(threads, forGoal: 0, in: scope, using: &table)
+      if useCongruence, kind == "summon", let t = threads.first?.queried,
+        trial.program.types.isEquality(t)
+      {
+        try trial.expandEquality(t, forGoal: 0, in: scope, using: &table)
+      } else if useCongruence, kind == "coercion", threads.count == 2,
+        case .identity = threads[0].witness.value,
+        !threads[0].witness.hasVariable, !threads[0].queried[.hasVariable],
+        isCongruenceOperand(threads[0].witness.type), isCongruenceOperand(threads[0].queried)
+      {
+        // coerced() already ruled out unification and added the whole-value
+        // equality as a second branch. Don't count component transport twice.
+        try trial.expand([threads[1]], forGoal: 0, in: scope, using: &table)
+      } else {
+        try trial.expand(threads, forGoal: 0, in: scope, using: &table)
+      }
       id = 1
       while let t = table.goal(id) {
-        let candidates = trial.summon(t, in: scope, where: .empty, then: [], penalties: 0)
-        try trial.expand(candidates, forGoal: id, in: scope, using: &table)
+        if useCongruence && trial.program.types.isEquality(t) {
+          try trial.expandEquality(t, forGoal: id, in: scope, using: &table)
+        } else {
+          let candidates = trial.summon(t, in: scope, where: .empty, then: [], penalties: 0)
+          try trial.expand(candidates, forGoal: id, in: scope, using: &table)
+        }
         id += 1
       }
       let solved = try table.solve()
@@ -3891,6 +3910,73 @@ public struct Typer {
     return answers
   }
 
+  /// Resolve a ground equality without enumerating symmetry and transitivity rules.
+  /// Only the caller's visible, unconditional facts may seed the closure. A pending
+  /// condition on a candidate is a goal, never a fact.
+  private mutating func expandEquality(
+    _ goal: AnyTypeIdentity, forGoal id: Int, in scope: ScopeIdentity,
+    using table: inout TabledResolution
+  ) throws {
+    if table.equality == nil {
+      var cc = CongruenceClosure()
+      for (distance, group) in givens(visibleFrom: scope).enumerated() {
+        for g in group {
+          let t = declaredType(of: g)
+          let (context, head) = program.types.contextAndHead(t)
+          // A polymorphic producer of arbitrary evidence might also supply an equality.
+          if context.parameters.contains(where: { $0.erased == head }) {
+            throw TabledResolution.Unsupported.nonTrait
+          }
+          guard program.types.isEquality(head) else { continue }
+          guard context.isEmpty else { throw TabledResolution.Unsupported.nonTrait }
+          let w = expression(referringTo: g)
+          try cc.assume(w, penalty: distance, in: program.types)
+        }
+      }
+      table.equality = cc
+    }
+    let answers = try table.equality!.answers(to: goal, in: program.types)
+    for a in answers { try table.add(a, to: id, requiring: []) }
+  }
+
+  /// Preserve the entire trait application in the equality obligation. Splitting
+  /// F<A> == F<B> into A == B would assume injectivity. The extra slot both retains
+  /// the original witness under the coercion and makes exact matches cheaper.
+  private mutating func transportingIfNeeded(
+    _ thread: ResolutionThread, singleRoot: Bool
+  ) -> ResolutionThread {
+    let a = thread.witness.type
+    let b = thread.queried
+    guard a != b, !a[.hasVariable], !b[.hasVariable], !a[.hasError], !b[.hasError]
+    else { return thread }
+    if let lhs = program.types.seenAsTraitApplication(a) {
+      guard let rhs = program.types.seenAsTraitApplication(b), lhs.concept == rhs.concept
+      else { return thread }
+    } else {
+      // For a value coercion, coerced() may already have added an equality branch.
+      // Add it here only if the screen suppressed it and the source is a bare value.
+      guard singleRoot, case .identity = thread.witness.value,
+        thread.environment.givens.isEmpty, program.types.seenAsTraitApplication(b) == nil,
+        isCongruenceOperand(a), isCongruenceOperand(b)
+      else { return thread }
+    }
+    guard program.types.unifiable(a, b) == nil else { return thread }
+    let equality = demand(EqualityWitness(lhs: a, rhs: b)).erased
+    let (environment, proof) = thread.environment.assuming(given: equality)
+    let w = WitnessExpression(value: .termApplication(proof, thread.witness), type: b)
+    return thread.copy(matching: w, to: b, in: environment)
+  }
+
+  private func isCongruenceOperand(_ t: AnyTypeIdentity) -> Bool {
+    switch program.types.tag(of: t) {
+    case GenericParameter.self, AssociatedType.self, TypeApplication.self, Tuple.self,
+      Struct.self, Enum.self, MachineType.self, Metatype.self:
+      return true
+    default:
+      return false
+    }
+  }
+
   /// Only table premises determined by matching the rule head. Rigid generic parameters
   /// are fine. A variable that needs a sibling's answer requires full substitution search.
   /// Abandon the entire experiment on an unsupported alternative, even if another matches.
@@ -3898,7 +3984,10 @@ public struct Typer {
     _ candidates: [ResolutionThread], forGoal id: Int, in scope: ScopeIdentity,
     using table: inout TabledResolution
   ) throws {
-    for candidate in candidates {
+    for original in candidates {
+      let candidate = useCongruence
+        ? transportingIfNeeded(original, singleRoot: id == 0 && candidates.count == 1)
+        : original
       assert(candidate.tail.isEmpty)
       switch matchHead(candidate, in: scope) {
       case .failed:
@@ -3916,7 +4005,9 @@ public struct Typer {
           guard !t[.hasVariable], !t[.hasError] else {
             throw TabledResolution.Unsupported.openType
           }
-          guard program.types.seenAsTraitApplication(t) != nil else {
+          guard program.types.seenAsTraitApplication(t) != nil
+            || (useCongruence && program.types.isEquality(t))
+          else {
             throw TabledResolution.Unsupported.nonTrait
           }
           inputs.append((slot, t))
