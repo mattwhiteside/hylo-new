@@ -2382,7 +2382,11 @@ extension Program {
 
       fieldToElement[p] = elements.count
       elements.append(rs[p].llvm)
-      size = next + fieldSize
+
+      // Even in a packed struct, LLVM advances by the field's allocation size.
+      // For example, i24 may store three bytes but occupy four in a record.
+      let stride = ctx.llvm.layout.storageStride(of: rs[p].llvm)
+      size = next + max(fieldSize, stride)
     }
 
     // 0-sized types have alignment 1.
