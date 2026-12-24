@@ -20,6 +20,10 @@ public struct Typer {
   /// A predicate to determine whether inference steps should be logged.
   private let isLoggingEnabled: ((AnySyntaxIdentity, Program) -> Bool)?
 
+  /// Experiments run on a private typer with recursive experiments disabled.
+  internal var tabledMode = TabledResolution.Mode.configured
+  private var isResolutionTrial = false
+
   /// The maximum depth of a derivation during implicit search.
   private let maxImplicitDepth = 10
 
@@ -3413,7 +3417,8 @@ public struct Typer {
       /// A table from open variable to its assignment.
       let substitutions: SubstitutionTable
 
-      /// The set of assumed givens.
+      /// Pending arguments, in application order. Their placeholders are substituted by the
+      /// continuation and are not declarations in the caller's implicit context.
       let givens: [Given]
 
       /// The identifier of the next assumed given.
@@ -3537,13 +3542,11 @@ public struct Typer {
     then continuation: [ResolutionThread.ContinuationItem],
     penalties: Int
   ) -> [ResolutionThread] {
-    var gs: [[Given]] = []
-
-    // Assumed givens.
-    gs.append(contentsOf: environment.givens.reversed().map({ (g) in [g] }))
-
-    // Givens visible from `scopeOfUse`.
-    gs.append(contentsOf: givens(visibleFrom: scopeOfUse))
+    // Resolve each argument in the caller's context. For example, when solving Q in
+    // (P, Q) => R, P is still pending. Offering its placeholder as evidence would let Q
+    // project from P only in this order, and charge for a reference before substitution.
+    // Keep sharing type substitutions, but never search the continuation's pending goals.
+    var gs = givens(visibleFrom: scopeOfUse)
 
     // Built-in coercions.
     gs.append([
@@ -3624,6 +3627,26 @@ public struct Typer {
   private mutating func match(
     _ thread: ResolutionThread, in scopeOfUse: ScopeIdentity
   ) -> ResolutionThread.Advanced {
+    switch matchHead(thread, in: scopeOfUse) {
+    case .matched(let r):
+      return threadContinuation(appending: r, to: thread, in: scopeOfUse)
+    case .retry(let t):
+      return .next([t])
+    case .failed:
+      return .next([])
+    }
+  }
+
+  private enum HeadMatch {
+    case matched(SummonResult)
+    case retry(ResolutionThread)
+    case failed
+  }
+
+  /// Shared by the continuation search and the tabled search. Does not solve premises.
+  private mutating func matchHead(
+    _ thread: ResolutionThread, in scopeOfUse: ScopeIdentity
+  ) -> HeadMatch {
     assert(!program.types.hasContext(thread.witness.type))
     let (a, b) = (thread.witness.type, thread.queried)
 
@@ -3639,25 +3662,36 @@ public struct Typer {
     if coercions.isEmpty {
       let s = thread.environment.substitutions.union(substitutions)
       let w = program.types.reify(thread.witness, applying: s, withVariables: .kept)
-      if w.type[.hasError] { return .next([]) }
+      if w.type[.hasError] { return .failed }
 
       let r = SummonResult(witness: w, substitutions: s, penalties: thread.penalties)
-      return threadContinuation(appending: r, to: thread, in: scopeOfUse)
+      return .matched(r)
     }
 
     // Resolution failed if nothing matches structurally.
     else if let (x, y) = coercions.uniqueElement, (x == a), (y == b) {
-      return .next([])
+      return .failed
     }
 
     // Can coercions of pairwise nested parts be derived in the current context?
     var gs: [AnyTypeIdentity] = .init(minimumCapacity: coercions.count)
     for c in coercions {
-      if canDeriveCoercions(c.0, c.1, in: scopeOfUse, where: thread.environment) {
-        gs.append(demand(EqualityWitness(lhs: c.0, rhs: c.1)).erased)
-      } else {
-        return .next([])
+      let allowed = canDeriveCoercions(c.0, c.1, in: scopeOfUse, where: thread.environment)
+      // Test the filter only for two applications of the same trait with no inference
+      // variables. A retry still has to prove every equality through normal search.
+      if let probe = TabledResolution.CoercionProbe.configured,
+        !program[module].isStandardLibrary, !a[.hasVariable], !b[.hasVariable],
+        let lhs = program.types.seenAsTraitApplication(a),
+        let rhs = program.types.seenAsTraitApplication(b), lhs.concept == rhs.concept
+      {
+        probe.trace(
+          c.0, c.1, allowed: allowed, components: coercions.count,
+          pending: thread.environment.givens.count, trial: isResolutionTrial, program: program)
+        if !allowed && probe != .retry { return .failed }
+      } else if !allowed {
+        return .failed
       }
+      gs.append(demand(EqualityWitness(lhs: c.0, rhs: c.1)).erased)
     }
 
     // If yes, assume non-syntactic equalities between pairwise nested parts.
@@ -3666,7 +3700,7 @@ public struct Typer {
     let w = WitnessExpression(
       value: .termApplication(.init(value: .builtin(.coercion), type: t), thread.witness),
       type: b)
-    return .next([thread.copy(matching: w, to: b, in: e)])
+    return .retry(thread.copy(matching: w, to: b, in: e))
   }
 
   /// Returns the continuation of `thread` after having resolved `operand` in `scopeOfUse`.
@@ -3714,17 +3748,37 @@ public struct Typer {
   ///
   /// - Requires: The types of the witnesses in `threads` have no context.
   private mutating func takeSummonResults(
-    from threads: [ResolutionThread], in scopeOfUse: ScopeIdentity
+    from threads: [ResolutionThread], in scopeOfUse: ScopeIdentity,
+    callee: ExpressionIdentity? = nil, kind: String = "summon"
   ) -> [SummonResult] {
+    let excluded = program[module].isStandardLibrary && !ResolutionCounters.includeStandardLibrary
+    let mode: TabledResolution.Mode = excluded ? .off : tabledMode
+    if mode == .prefer, let result = tabledResults(
+      from: threads, in: scopeOfUse, callee: callee, kind: kind, reference: nil,
+      rounds: 0, cutoff: false)
+    {
+      return result
+    }
+
     var work = threads
     var done: [SummonResult] = []
     var depth = 0
+    let profile = ResolutionCounters.active
+    var examined = 0
+    var longestTail = 0
+    var resumed = false
 
     while done.isEmpty && !work.isEmpty && (depth < maxImplicitDepth) {
       var next: [ResolutionThread] = []
+      if profile != nil {
+        examined += work.count
+        for item in work { longestTail = max(longestTail, item.tail.count) }
+      }
       for item in work {
         switch match(item, in: scopeOfUse) {
-        case .done(let r): done.append(r)
+        case .done(let r):
+          if profile != nil && !item.tail.isEmpty { resumed = true }
+          done.append(r)
         case .next(let s): next.append(contentsOf: s)
         }
       }
@@ -3732,7 +3786,144 @@ public struct Typer {
       swap(&next, &work)
     }
 
-    return done.minimalElements(by: threeWayComparison(of: \SummonResult.penalties))
+    let result = done.minimalElements(by: threeWayComparison(of: \SummonResult.penalties))
+    let cutoff = done.isEmpty && !work.isEmpty
+    if let counters = profile {
+      let path: String
+      if isResolutionTrial { path = "nested" }
+      else if excluded { path = "excluded" }
+      else if mode == .prefer { path = "fallback" }
+      else if mode == .compare { path = "reference" }
+      else { path = "legacy" }
+      counters.legacy(
+        path, rounds: depth, threads: examined, cutoff: cutoff, count: result.count,
+        longestTail: longestTail, resumed: resumed
+      ) {
+        resolutionLocation(kind, callee, scopeOfUse)
+      }
+    }
+    if mode == .compare {
+      _ = tabledResults(
+        from: threads, in: scopeOfUse, callee: callee, kind: kind, reference: result,
+        rounds: depth, cutoff: cutoff)
+    }
+    return result
+  }
+
+  /// For implicit queries only the enclosing scope may be known.
+  private func resolutionLocation(
+    _ kind: String, _ callee: ExpressionIdentity?, _ scope: ScopeIdentity
+  ) -> String {
+    if let e = callee { return "\(program[e].site.start) [\(kind)]" }
+    if let n = scope.node { return "\(program[n].site.start) [\(kind) scope]" }
+    return "\(program[scope.file].source.name) [\(kind) file]"
+  }
+
+  /// Run on a copy so speculative type interning, diagnostics, and caches cannot leak out of
+  /// comparison or fallback. Accepted results must travel with their type store.
+  private mutating func tabledResults(
+    from threads: [ResolutionThread], in scope: ScopeIdentity, callee: ExpressionIdentity?,
+    kind: String, reference: [SummonResult]?, rounds: Int, cutoff: Bool
+  ) -> [SummonResult]? {
+    var trial = self
+    trial.tabledMode = .off
+    trial.isResolutionTrial = true
+    var table = TabledResolution()
+    let nestedBefore = ResolutionCounters.active?.nestedCount() ?? 0
+    var tracedCallee = callee
+    while let application = program.flatCast(tracedCallee, to: StaticCall.self) {
+      tracedCallee = program[application].callee
+    }
+    let name = program.flatCast(tracedCallee, to: NameExpression.self).map {
+      program[$0].name.value.identifier
+    } ?? "<implicit>"
+    let answers: [SummonResult]?
+    let reason: String?
+    var id = 0
+    do {
+      try trial.expand(threads, forGoal: 0, in: scope, using: &table)
+      id = 1
+      while let t = table.goal(id) {
+        let candidates = trial.summon(t, in: scope, where: .empty, then: [], penalties: 0)
+        try trial.expand(candidates, forGoal: id, in: scope, using: &table)
+        id += 1
+      }
+      let solved = try table.solve()
+      answers = solved
+      reason = nil
+    } catch {
+      answers = nil
+      reason = (error as? TabledResolution.Unsupported)?.rawValue ?? "unsupported"
+    }
+    if let counters = ResolutionCounters.active {
+      counters.attempt(
+        kind: kind, goals: table.goalCount, rules: table.ruleCount,
+        steps: table.winningSteps, penalty: table.winningPenalty,
+        answers: answers, reason: reason, reference: reference, cutoff: cutoff,
+        nestedBefore: nestedBefore, limit: maxImplicitDepth,
+        location: { resolutionLocation(kind, callee, scope) },
+        detail: {
+          var text = resolutionLocation(kind, callee, scope) + " " + name
+          if let goal = table.goal(id) ?? threads.first?.queried {
+            text += " goal=" + String(trial.program.show(goal).prefix(160))
+          }
+          if let answers, let reference {
+            func describe(_ xs: [SummonResult]) -> String {
+              let items = xs.prefix(2).map { r in
+                let w = String(trial.program.show(r.witness).prefix(180))
+                return "\(w) [penalty \(r.penalties)]"
+              }
+              return "\(xs.count) " + items.joined(separator: ", ")
+            }
+            text += " original=\(describe(reference)) tabled=\(describe(answers))"
+          }
+          return text
+        })
+    }
+    table.trace(
+      answers, reason: reason, reference: reference, mode: tabledMode, rounds: rounds,
+      cutoff: cutoff, callee: name, module: program[module].name, program: trial.program)
+    if tabledMode == .prefer, answers != nil {
+      trial.tabledMode = tabledMode
+      trial.isResolutionTrial = false
+      self = trial
+    }
+    return answers
+  }
+
+  /// Only table premises determined by matching the rule head. Rigid generic parameters
+  /// are fine. A variable that needs a sibling's answer requires full substitution search.
+  /// Abandon the entire experiment on an unsupported alternative, even if another matches.
+  private mutating func expand(
+    _ candidates: [ResolutionThread], forGoal id: Int, in scope: ScopeIdentity,
+    using table: inout TabledResolution
+  ) throws {
+    for candidate in candidates {
+      assert(candidate.tail.isEmpty)
+      switch matchHead(candidate, in: scope) {
+      case .failed:
+        continue
+      case .retry:
+        throw TabledResolution.Unsupported.coercion
+      case .matched(let head):
+        guard !head.witness.hasVariable else { throw TabledResolution.Unsupported.openType }
+        var inputs: [(Int, AnyTypeIdentity)] = []
+        for given in candidate.environment.givens {
+          guard case .assumed(let slot, let type) = given else {
+            throw TabledResolution.Unsupported.nonTrait
+          }
+          let t = program.types.reify(type, applying: head.substitutions, withVariables: .kept)
+          guard !t[.hasVariable], !t[.hasError] else {
+            throw TabledResolution.Unsupported.openType
+          }
+          guard program.types.seenAsTraitApplication(t) != nil else {
+            throw TabledResolution.Unsupported.nonTrait
+          }
+          inputs.append((slot, t))
+        }
+        try table.add(head, to: id, requiring: inputs)
+      }
+    }
   }
 
   /// Returns the givens whose definitions are at the top-level of `m`.
@@ -3916,11 +4107,14 @@ public struct Typer {
       threads.append(formThread(matching: w, to: goal, in: environment))
     }
 
-    return takeSummonResults(from: threads, in: scopeOfUse)
+    let choices = takeSummonResults(
+      from: threads, in: scopeOfUse, callee: e, kind: "coercion")
+    program.traceCoercionChoices(choices, at: e)
+    return choices
   }
 
   /// Returns `true` iff a coercion (i.e., a witness of a type equality) between `a` and `b` might
-  /// be derived using the givens visible from `scopeOfUse` and those assumed in `environment`.
+  /// be derived using the givens visible from `scopeOfUse`.
   ///
   /// This method enumerates givens having heads of the form `T ~ U` and heads that can match any
   /// type (e.g., `<T> T`), excluding the built-in ones, and checks whether `a` and `b` are each
@@ -3939,17 +4133,15 @@ public struct Typer {
     // Make sure the cache key does not depend on the order in which `a` and `b` have been passed.
     let p = (b.bits < a.bits) ? Pair(b, a) : Pair(a, b)
 
-    // The memo isn't keyed by the assumed givens of `environment`, so it can only serve queries
-    // answered against an empty environment. Variable-bearing keys are not memoized, as they are
-    // meaningless outside of the constraint system currently being solved.
+    // Keep memoization limited to closed queries outside a pending derivation.
     let memoizable = environment.givens.isEmpty && p.isClosed
     if memoizable, let memoized = cache.scopeToPotentialCoercions[scopeOfUse]?[p] {
       return memoized
     }
 
-    // Check if there are givens in scope that could be used to derive a coercion.
+    // Use the same candidate set as implicit search, excluding pending arguments.
     var result: UInt8 = 0
-    for g in chain(environment.givens, givens(visibleFrom: scopeOfUse).joined())  {
+    for g in givens(visibleFrom: scopeOfUse).joined() {
       result |= canDeriveCoercion(p, applying: g)
       if result == 0b11 {
         if memoizable && !hasImplicitOnStack() {
@@ -4631,7 +4823,8 @@ public struct Typer {
     let (context, head) = program.types.contextAndHead(t)
     assert(context.usings.isEmpty)
     let thread = formThread(matching: w, to: head, in: .empty)
-    let result = takeSummonResults(from: [thread], in: scopeOfUse).uniqueElement
+    let result = takeSummonResults(
+      from: [thread], in: scopeOfUse, kind: "extension").uniqueElement
 
     if !t[.hasVariable] && !hasImplicitOnStack() {
       cache.scopeToExtensionApplies[scopeOfUse, default: [:]][key] = result

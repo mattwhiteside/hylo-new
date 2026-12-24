@@ -102,6 +102,7 @@ public struct Program: Sendable {
     typer.apply()
     self = typer.release()
     traceRefinementWitnesses(in: m)
+    traceCoherenceObligations(in: m)
   }
 
   /// Lowers the contents of `m` to IR.

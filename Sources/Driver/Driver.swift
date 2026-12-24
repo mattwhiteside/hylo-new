@@ -138,7 +138,7 @@ public struct Driver: ~Copyable {
     of module: Module.ID,
     loggingInferenceWhere isLoggingEnabled: ((AnySyntaxIdentity, Program) -> Bool)? = nil
   ) async -> PhaseResult {
-    let clock = ContinuousClock()
+    let clock = ResolutionPhase("typing", of: program[module])
     let elapsed = clock.measure {
       program.assignTypes(module, loggingInferenceWhere: isLoggingEnabled)
     }
@@ -148,7 +148,7 @@ public struct Driver: ~Copyable {
   /// Lowers the contents of `module` to IR.
   @discardableResult
   public mutating func lower(_ module: Module.ID) async -> PhaseResult {
-    let clock = ContinuousClock()
+    let clock = ResolutionPhase("lowering", of: program[module])
     let elapsed = clock.measure {
       program.lower(module)
     }
@@ -158,7 +158,7 @@ public struct Driver: ~Copyable {
   /// Applies mandatory transformation passes on the IR of `module`.
   @discardableResult
   public mutating func applyTransformationPasses(_ module: Module.ID) async -> PhaseResult {
-    let clock = ContinuousClock()
+    let clock = ResolutionPhase("normalization", of: program[module])
     let elapsed = clock.measure {
       program.applyTransformationPasses(module)
     }
@@ -175,7 +175,7 @@ public struct Driver: ~Copyable {
       return .init(elapsed: .zero, containsError: false)
     }
 
-    let clock = ContinuousClock()
+    let clock = ResolutionPhase("llvm", of: program[module])
     let elapsed = try clock.measure {
       let t = TargetMachine(
         target: target, optimization: optimization, relocation: relocation, codeModel: codeModel)

@@ -1,0 +1,22 @@
+//! stage:typing
+
+// Both calls must elaborate. A pending Comparable argument must not make the
+// refinement projection tie with the file-local conditional conformance.
+trait Grouped {
+  fun sameGroup(other: Self) -> Bool
+}
+
+given fromGroup: <T is Grouped> => T is Equatable {
+  fun infix== (other: T) -> Bool { self.sameGroup(other) }
+}
+
+fun derivedFirst<T is Comparable & Equatable>(x: T, y: T) -> Bool { x == y }
+fun baseFirst<T is Equatable & Comparable>(x: T, y: T) -> Bool { x == y }
+
+fun checkDerivedFirst<T is Grouped & Comparable>(x: T, y: T) -> Bool {
+  return derivedFirst(x, y)
+}
+
+fun checkBaseFirst<T is Grouped & Comparable>(x: T, y: T) -> Bool {
+  return baseFirst(x, y)
+}
