@@ -18,6 +18,30 @@ final class TabledResolutionTests: XCTestCase {
     }.sorted()
   }
 
+  func testCoercionRetryKeepsSharedBindings() {
+    func check(_ bounds: String) -> [String] {
+      let source = """
+        trait P {}
+        struct Key {}
+        fun need<X is P>() {}
+        fun test<T, U, V where \(bounds)>() {
+          given <where T == V> => Key is P {}
+          need<Key>()
+        }
+        """
+      // Exercise the continuation path even when the environment selects tabled resolution.
+      return errors(source, .off)
+    }
+
+    // The only fact connects T and U. A proof of T == V cannot reuse a middle
+    // variable first as T and later as V.
+    let missing = check("T == U")
+    XCTAssertTrue(missing.contains { $0.contains("no coercion") }, "\(missing)")
+    XCTAssertEqual(check("T == V"), [])
+    XCTAssertEqual(check("V == T"), [])
+    XCTAssertEqual(check("T == U, U == V"), [])
+  }
+
   func testSharedChain() {
     var rules = "struct Seed {}\ntrait Step0 {}\ngiven Seed is Step0 {}\n"
     for i in 1 ... 12 {

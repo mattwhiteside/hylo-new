@@ -3425,13 +3425,14 @@ public struct Typer {
       /// The identifier of the next assumed given.
       let nextGivenIdentifier: Int
 
-      /// Returns a copy of `self` in which `ts` are assumed given.
-      func assuming(givens ts: [AnyTypeIdentity]) -> Environment {
+      /// Adds the obligations from a partial match together with the bindings it established.
+      func assuming(
+        givens ts: [AnyTypeIdentity], extendingWith bindings: SubstitutionTable
+      ) -> Environment {
         let gs = ts.enumerated().map({ (i, t) in Given.assumed(nextGivenIdentifier + i, t) })
-        let e = Environment(
-          substitutions: substitutions, givens: givens + gs,
+        return Environment(
+          substitutions: substitutions.union(bindings), givens: givens + gs,
           nextGivenIdentifier: nextGivenIdentifier + gs.count)
-        return e
       }
 
       /// Returns `(e, w)` where `e` is copy of `self` in which `t` is assumed and `w` is a
@@ -3695,8 +3696,9 @@ public struct Typer {
       gs.append(demand(EqualityWitness(lhs: c.0, rhs: c.1)).erased)
     }
 
-    // If yes, assume non-syntactic equalities between pairwise nested parts.
-    let e = thread.environment.assuming(givens: gs)
+    // The retry matches b against itself, so it cannot recover bindings from matching a
+    // against b. In particular, both premises of transitivity must share one middle type.
+    let e = thread.environment.assuming(givens: gs, extendingWith: substitutions)
     let t = demand(EqualityWitness(lhs: a, rhs: b)).erased
     let w = WitnessExpression(
       value: .termApplication(.init(value: .builtin(.coercion), type: t), thread.witness),
